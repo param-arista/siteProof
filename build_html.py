@@ -96,6 +96,26 @@ def col(head, *names):
     return None
 
 
+def split_guides(lines):
+    """Section 15: intro + one guide per '### Title (CODE)' heading."""
+    intro, guides, cur = [], [], None
+    for line in lines:
+        m = re.match(r"^### (.+?)\s*\(([A-Z]+)\)\s*$", line.strip())
+        if m:
+            cur = {"title": m.group(1), "code": m.group(2), "lines": []}
+            guides.append(cur)
+        elif cur is None:
+            intro.append(line)
+        else:
+            cur["lines"].append(line)
+    return {
+        "intro": render_blocks(intro),
+        "intro_md": intro,
+        "guides": [{"title": g["title"], "code": g["code"], "html": render_blocks(g["lines"]),
+                    "md": g["lines"]} for g in guides],
+    }
+
+
 def parse(md):
     lines = md.splitlines()
     title = next((l[2:].strip() for l in lines if l.startswith("# ")), "QA checklist")
@@ -120,6 +140,9 @@ def parse(md):
             s = L[i].strip()
             if s.startswith("### "):
                 sub = s[4:]
+                nxt = next((x.strip() for x in L[i + 1:] if x.strip()), "")
+                if not (nxt.startswith("|") and split_row(nxt)[0] == "ID"):
+                    notes.append(L[i])  # a text heading, not a check sub-group
                 i += 1
                 continue
             if s.startswith("|") and split_row(s)[0] == "ID":
@@ -156,12 +179,15 @@ def parse(md):
                 continue
             notes.append(L[i])
             i += 1
-        out_sections.append({
+        entry = {
             "num": sec["num"],
             "name": inline(sec["name"]),
             "count": count,
             "notes": render_blocks(notes),
-        })
+        }
+        if sec["name"].lower().startswith("platform guides"):
+            entry.update(split_guides(notes))
+        out_sections.append(entry)
     return title, render_blocks(intro), out_sections, checks
 
 
@@ -191,12 +217,25 @@ header.top p{margin:0;opacity:.85}
 @media(min-width:760px){.toolbar .row{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:1100px){.toolbar .row{grid-template-columns:2fr repeat(8,minmax(0,1fr))}}
 td.chk{min-width:230px}
+.toolbar .row>*{min-width:0}.toolbar select,.toolbar input{width:100%;min-width:0}.toolbar .row .btns{display:block}
 .tech{color:#5b6575;font-size:12.5px;margin-top:2px}
 .wcag{background:#eaf4f4;color:#0f5c5c}
 .fix{font-size:12.5px;white-space:nowrap}
 .eff-Quick{background:#e8f3e2;color:#3e6e2f}.eff-Medium{background:#fdf3dc;color:#a15c07}.eff-Big{background:#fde8e6;color:#b42318}
 .who-Anyone{background:#e4ecff;color:#2742a8}
 body.plain .tcol{display:none}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 0;border-bottom:2px solid var(--line)}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:transparent;padding:10px 14px;font-weight:600;color:var(--muted);margin-bottom:-2px}
+.tabs button[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent);background:#fff}
+.tabs button span{font-weight:500;font-size:12px;color:var(--muted);margin-left:4px}
+.guide{background:#fff;border-radius:0 0 12px 12px;padding:6px 20px 14px;box-shadow:0 1px 6px rgba(20,30,60,.06)}
+.guide h3{margin:16px 0 8px}
+.guide table.ref{border:1px solid var(--line)}
+.guide table.ref td:first-child{font-weight:600;white-space:nowrap}
+.guide ol li{margin:4px 0}
+.keynote{background:#f1f4fa;border-radius:10px;margin:12px 0}
+.print-only{display:none}
+@media print{.tabs,.guide{display:none}.print-only{display:block}}
 .dl{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .dl a{color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);padding:6px 12px;border-radius:8px;text-decoration:none;font-size:14px}
 .dl a:hover{background:rgba(255,255,255,.28)}
@@ -246,6 +285,9 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
 <div class="dl"><a href="QA-CHECKLIST.xlsx" download>Download Excel</a><a href="QA-CHECKLIST.pdf" target="_blank" rel="noopener">Open PDF</a><a href="https://github.com/param-arista/siteProof" target="_blank" rel="noopener">GitHub repo</a></div></div></header>
 <div class="wrap">
   <div class="stats" id="stats"></div>
+
+  <div class="tabs" id="tabs" role="tablist" aria-label="Site type"></div>
+  <div id="guide"></div>
 
   <div class="toolbar">
     <div class="row">
@@ -394,14 +436,41 @@ function progress(){
   $('#progress').title = `QA: ${p} pass, ${f} fail, ${na} N/A, ${n-p-f-na} not checked`;
 }
 
+const GUIDES = (SECTIONS.find(s => s.guides) || {}).guides || [];
+const GUIDE_SEC = SECTIONS.find(s => s.guides);
+let tab = '';
+function applicableCount(code){ return CHECKS.filter(c => applies(c, code)).length; }
+function tabs(){
+  const all = [{code:'', title:'All checks'}].concat(GUIDES);
+  $('#tabs').innerHTML = all.map(g => `<button type="button" role="tab" data-code="${g.code}" aria-selected="${g.code===tab}">${g.title}<span>${applicableCount(g.code)}</span></button>`).join('');
+  const g = GUIDES.find(x => x.code === tab);
+  $('#guide').innerHTML = g ? `<div class="guide">
+      <h2 style="margin:12px 0 4px;font-size:20px">${g.title}</h2>
+      <p style="color:var(--muted);margin:0 0 6px">What to have ready, how to get it, and the steps to run SiteProof. The checks below are filtered to ${g.title}.</p>
+      <details class="keynote ref"><summary>How SiteProof keeps passwords and keys</summary><div class="notes">${GUIDE_SEC.intro}</div></details>
+      ${g.html}</div>` : '';
+}
+function setTab(code, push){
+  tab = code; $('#fPlat').value = code; tabs(); render();
+  if(push) history.replaceState(null, '', code ? '#platform=' + code : location.pathname);
+}
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-code]'); if(b) setTab(b.dataset.code, true); });
+$('#tabs').addEventListener('keydown', e => {
+  if(!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+  const bs = [...$('#tabs').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if(i < 0) return; const n = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length];
+  n.focus(); setTab(n.dataset.code, true);
+});
+$('#fPlat').addEventListener('input', () => { const v = $('#fPlat').value; tab = GUIDES.some(g => g.code === v) ? v : ''; tabs(); });
+
 function toc(){
   const opts = $('#fSec');
   $('#toc').innerHTML = SECTIONS.map(s => {
     if(s.count){ opts.insertAdjacentHTML('beforeend', `<option value="${s.num}">${s.num}. ${s.name.replace(/<[^>]+>/g,'')}</option>`); }
-    return `<a href="#s${s.num}">${s.num}. ${s.name.replace(/\(.*\)/,'').trim()} <span>${s.count || ''}</span></a>`;
+    return `<a href="${s.guides ? '#tabs' : '#s' + s.num}">${s.num}. ${s.name.replace(/\(.*\)/,'').trim()} <span>${s.count || ''}</span></a>`;
   }).join('');
   $('#ref').innerHTML = SECTIONS.filter(s => !s.count).map(s =>
-    `<section class="card" id="s${s.num}"><h2><span>${s.num}. ${s.name}</span><small>reference</small></h2><div class="notes">${s.notes}</div></section>`).join('');
+    `<section class="card${s.guides ? ' print-only' : ''}" id="s${s.num}"><h2><span>${s.num}. ${s.name}</span><small>reference</small></h2><div class="notes">${s.notes}</div></section>`).join('');
 }
 
 $('#list').addEventListener('click', e => {
@@ -426,7 +495,8 @@ $('#csv').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'website-check-qa.csv'; a.click();
 };
 
-stats(); toc(); render();
+stats(); toc();
+{ const m = location.hash.match(/platform=([A-Z]+)/); setTab(m && GUIDES.some(g => g.code === m[1]) ? m[1] : '', false); }
 </script>
 </body>
 </html>

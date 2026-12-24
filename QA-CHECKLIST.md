@@ -56,6 +56,7 @@ writes to the site is opt-in and labelled as a test:
 | DET-06 | Hosting, CDN, server | Where the site is hosted | `server`, `cf-ray`, `x-served-by`, `x-vercel-id` headers; IP → provider | A | — | — | Tool |
 | DET-07 | Site type | Online store or information site | E-commerce (cart, product schema, price markup) vs content / brochure site | A | — | — | Tool |
 | DET-08 | Environment | Live site, staging copy or maintenance page | Staging / preview / password page / maintenance mode | A | — | — | Tool |
+| DET-09 | Access needed | Asks for a password when the site is locked | Shopify / Squarespace / Webflow / Wix password page, HTTP basic auth (401), coming-soon page: SiteProof asks for the password (section 15) and continues | A | — | — | Tool |
 
 **Fingerprints**
 
@@ -609,8 +610,9 @@ deep scan).
 2. **Who can scan what**: internal tool for our QA only, or open to clients?
    Scanning sites we don't own should be limited to passive checks (this
    spec already is).
-3. **Password-protected / staging sites**: accept a store password (Shopify)
-   or HTTP basic auth with the URL?
+3. ~~Password-protected / staging sites~~ — **decided 2026-12-24**: SiteProof
+   asks for the store / site password or staging login when it meets one
+   (DET-09) and keeps it in an encrypted server-set cookie (section 15).
 4. **E-commerce add-to-cart**: allowed by default on live stores, or only
    when QA ticks a box?
 5. **Paid API keys**: WPScan (vulnerability data), PageSpeed Insights / CrUX
@@ -631,3 +633,207 @@ deep scan).
     or staging only?
 11. **Deep scan**: offer DEEP-xx to clients at all, and who in Arista can start
     one?
+
+---
+
+## 15. Platform guides — what to have ready, and how to run SiteProof
+
+Every platform has its own tab on the SiteProof site with the steps below. A
+basic scan needs **only the site address**. Passwords and keys are optional:
+each one unlocks deeper checks, and SiteProof asks for a password by itself
+when it meets a password page or login box.
+
+**How SiteProof keeps passwords and keys**
+
+| Rule | Detail |
+|---|---|
+| Where | In an encrypted cookie that the **SiteProof server** sets after you enter the key: `HttpOnly` (page scripts can't read it), `Secure`, `SameSite=Strict`, one cookie per scanned site |
+| How long | "This session only" (default), or "Remember on this browser" — 7 days for site passwords, 24 hours for admin keys / tokens |
+| Shown back | Never in full: the form shows "Saved ✓ ending …a1b2" with **Remove** |
+| Used for | Only scans of that one site. Never written to logs, reports, screenshots or exports |
+| Not shared | A cookie lives in one browser. A colleague scanning the same site enters it again (a team vault can come later) |
+| Forget | "Forget all keys" button; clearing the browser's cookies also removes them |
+| Least access | Ask for read-only access and a temporary account where the platform allows it; revoke it after the scan |
+| Shared computers | A warning is shown next to "Remember on this browser" |
+
+SiteProof's **own** keys (PageSpeed Insights / CrUX, Google Safe Browsing,
+WPScan, the QA inbox) are set once by an Arista admin on the server. QA never
+enters them.
+
+**Every platform: staging behind a login box (HTTP basic auth).** If the site
+answers "401 — authentication required", SiteProof asks for the username and
+password. Get them from whoever set up the staging site (hosting panel,
+`.htaccess`, Vercel / Netlify password protection).
+
+### WordPress / WooCommerce (WC)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Site address | Required | Every automatic check | — |
+| Staging login (basic auth) | Only if the site asks | Scanning a protected staging site | Hosting panel / developer |
+| "Coming soon" / maintenance bypass | Only if a coming-soon plugin hides the site | Scanning before launch | The plugin's settings: most offer a bypass link or let logged-in users through — send the bypass link |
+| Application password (temporary admin) | Optional | Exact core / plugin / theme versions and pending updates (WP-01, WP-02, SEC-28), PHP version (WP-08), the "Search engine visibility" setting (WP-03) | Create a temporary administrator user "siteproof" → log in as it → **Users → Profile → Application Passwords** → name "SiteProof" → **Add New Application Password** → copy it (shown once). Needs HTTPS. Some security plugins switch application passwords off — allow them for this user. Delete the user after the scan |
+| WooCommerce REST API key | Optional | Confirming / cancelling SiteProof's test order (EC-13c, EC-13d) | **WooCommerce → Settings → Advanced → REST API → Add key** → description "SiteProof", user = the temporary admin, permission **Read** (or **Read/Write** to cancel test orders) → **Generate** → copy Consumer key (`ck_…`) and secret (`cs_…`) |
+| Test payments | For EC-13c only | Placing a test order | **WooCommerce → Settings → Payments**: Stripe / Razorpay **test mode**, or enable **Cash on delivery** on staging |
+
+**Steps to run SiteProof**
+
+1. Paste the site address. SiteProof detects WordPress (and WooCommerce).
+2. If a login box or coming-soon page appears, SiteProof asks for the staging
+   login or bypass link.
+3. Optional: add the application password and WooCommerce key under
+   "Deep QA".
+4. Choose the scope (key pages or full crawl) and the opt-in actions (test
+   order, form test submissions).
+5. Run (1–5 minutes) and read the result in Plain view or Full detail.
+6. Do the manual checks listed for this site.
+7. Afterwards: delete the temporary admin user and the REST key, and switch
+   payments back out of test mode.
+
+### Shopify (SH)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Store address | Required | Every automatic check | Use the live domain, or `store-name.myshopify.com` |
+| Store password | **Asked automatically** when the store shows its password page | Scanning a store that isn't launched yet | **Online Store → Preferences → Password protection** → copy the password shown there |
+| Theme preview link | Optional | Testing an unpublished theme before it goes live | **Online Store → Themes → (theme) → … → Preview → Share preview** → copy the link (it carries `preview_theme_id`) |
+| Admin API access token | Optional | Installed apps and their weight (SH-04), policies (SH-07), confirming / cancelling the test order (EC-13c, EC-13d) | **Settings → Apps and sales channels → Develop apps → Create an app** (newer stores create it in the Shopify Dev Dashboard instead) → Admin API scopes: `read_themes`, `read_products`, `read_orders`, `read_legal_policies`, plus `write_orders` only to cancel test orders → **Install** → copy the Admin API access token (starts `shpat_`, shown once). Uninstall the app after the scan |
+| Test payments | For EC-13c only | Placing a test order | **Settings → Payments → Shopify Payments → Test mode**, or the Bogus Gateway on development stores. SiteProof checks the checkout shows the test-mode banner before paying |
+
+**Steps to run SiteProof**
+
+1. Paste the store address. SiteProof detects Shopify.
+2. If the password page appears, SiteProof asks for the store password, then
+   scans as a visitor who entered it.
+3. To test an unlaunched theme, paste its preview link instead of the address.
+4. Optional: add the Admin API token under "Deep QA".
+5. Choose the scope and opt-in actions. Add-to-cart uses Shopify's cart API;
+   the test order runs only when test mode is on.
+6. Run and read the result. Shopify's checkout sometimes shows a bot
+   challenge — those checks come back **Blocked**, not Fail.
+7. Afterwards: uninstall the SiteProof app, turn off test mode, and cancel any
+   test order SiteProof couldn't cancel itself.
+
+### Magento 2 / Adobe Commerce (MG)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Store address | Required | Every automatic check | — |
+| Staging login (basic auth) | Only if the site asks | Scanning a protected staging site | Hosting panel / developer |
+| Integration access token | Optional | Confirming / cancelling the test order (EC-13c, EC-13d) | **System → Extensions → Integrations → Add New Integration** → name "SiteProof", your admin password → **API** tab: only **Sales → Operations → Orders → Actions → View / Cancel** → **Save** → **Activate → Allow** → copy the **Access Token**. On 2.4.4 and later also set **Stores → Configuration → Services → OAuth → Consumer Settings → Allow OAuth Access Tokens to be used as standalone Bearer tokens = Yes** (switch it back after the scan) |
+| Custom admin address | Optional | Confirming the admin isn't at the default path (SEC-31, MG-05) and is protected | The developer, or `app/etc/env.php` (`backend → frontName`) |
+| Test payments | For EC-13c only | Placing a test order | **Stores → Configuration → Sales → Payment Methods**: **Check / Money order** on staging, or the gateway's sandbox mode |
+
+**Steps to run SiteProof**
+
+1. Paste the store address. SiteProof detects Magento and its mode.
+2. If a login box appears, SiteProof asks for the staging login.
+3. Optional: add the integration token under "Deep QA".
+4. Choose the scope and opt-in actions. Add-to-cart goes through the guest
+   cart API or browser clicks.
+5. Run and read the result. Pay special attention to the card-skimmer check
+   (SEC-40) — Magento stores are the main target.
+6. Afterwards: deactivate the integration and switch the bearer-token setting
+   back.
+
+### Drupal (DR)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Site address | Required | Every automatic check | — |
+| Staging login (basic auth) | Only if the site asks | Scanning a protected staging site | Hosting panel / developer |
+| Temporary "site reports" account | Optional | Status report and available security updates (DR-01 exact), cron and error log | **People → Roles → Add role** "SiteProof" with only **View site reports** → **People → Add user** with that role → give SiteProof the username and password. Block the user after the scan |
+
+**Steps to run SiteProof**
+
+1. Paste the site address. SiteProof detects Drupal and its version.
+2. If a login box appears, SiteProof asks for the staging login.
+3. Optional: add the reports account under "Deep QA"; SiteProof logs in only
+   to read the status and update reports.
+4. Choose the scope, run, read the result, do the manual checks.
+5. Afterwards: block or delete the SiteProof user.
+
+### Wix (WX)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Site address | Required | Every automatic check | The custom domain, or the `wixsite.com` address if not connected yet |
+| Page / site password | **Asked automatically** on a password-protected page | Scanning protected pages | Editor → **Pages** → page settings → **Permissions → Password holders** → the password set there |
+| Members login | Optional | Scanning members-only pages | A test member account created by the site owner |
+| Test payments | For EC-13c only | Placing a test order | Usually not available on Wix: enable a **manual / offline payment** method temporarily, otherwise EC-13c stays manual |
+
+**Steps to run SiteProof**
+
+1. Paste the site address. SiteProof detects Wix and its apps (Stores,
+   Bookings, Forms…).
+2. If a password page appears, SiteProof asks for the page password.
+3. Choose the scope and opt-in actions. Wix has no public cart API, so cart
+   and booking checks click through the site in a browser.
+4. Run and read the result. Server-level security results show as
+   **Platform-managed** — Wix controls them.
+
+### Squarespace (SQ)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Site address | Required | Every automatic check | The custom domain, or the `squarespace.com` address |
+| Site / page password | **Asked automatically** on a password page | Scanning a password-protected site or page | **Settings → Site availability → Password protected** (whole site), or the page's settings → **Page password** |
+| Private site | — | — | A **Private** site can't be scanned by anyone outside the account: switch it to **Password protected** while scanning |
+| Test payments | For EC-13c only | Placing a test order | Usually manual on Squarespace (EC-13e) |
+
+**Steps to run SiteProof**
+
+1. Paste the site address. SiteProof detects Squarespace.
+2. If a password page appears, SiteProof asks for it.
+3. Choose the scope, run, read the result. Cart checks click through in a
+   browser; server-level security results show as **Platform-managed**.
+
+### Webflow (WF)
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Site address | Required | Every automatic check | The live custom domain. Scan the `webflow.io` staging address separately if needed |
+| Site / page password | **Asked automatically** on a password page | Scanning protected sites or pages | Webflow **Site settings → password protection** (whole site), or the page's settings |
+| Test payments | For EC-13c only | Placing a test order | Only if the site's payment processor is in test mode; otherwise manual |
+
+**Steps to run SiteProof**
+
+1. Paste the site address. SiteProof detects Webflow.
+2. If a password page appears, SiteProof asks for it.
+3. Choose the scope, run, read the result. SiteProof also checks the
+   `webflow.io` copy isn't public (WF-01).
+
+### Other / custom sites (NONE)
+
+Covers custom builds, headless storefronts (Next.js, Nuxt), BigCommerce,
+Joomla, PrestaShop and anything SiteProof can't name.
+
+**What to have ready**
+
+| Item | Needed? | Unlocks | Where to get it |
+|---|---|---|---|
+| Site address | Required | Every automatic check | — |
+| Staging login (basic auth) | Only if the site asks | Scanning a protected staging site | Hosting / developer |
+| Test login for a members area | Optional | Scanning logged-in pages | The developer or site owner |
+| BigCommerce store API account | Optional, BigCommerce only | Confirming / cancelling the test order (EC-13d) | **Settings → API → Store-level API accounts → Create API account** → Orders: **modify** only → copy the access token. Delete it after the scan |
+
+**Steps to run SiteProof**
+
+1. Paste the site address. SiteProof runs every general check (security,
+   SEO, speed, accessibility, links, forms, responsive).
+2. If a login box appears, SiteProof asks for it.
+3. Choose the scope, run, read the result, do the manual checks.

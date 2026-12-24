@@ -203,6 +203,70 @@ def build_xlsx(sections, checks):
             ca.font = Font(bold=True, color=SEV_FONT[a])
         cb.alignment = Alignment(wrap_text=True)
 
+    # ---- Platform guides ------------------------------------------------
+    gsec = next((x for x in sections if x.get("guides")), None)
+    if gsec:
+        gs = wb.create_sheet("Platform guides", 1)
+        widths = [30, 22, 48, 80]
+        for i, w in enumerate(widths, 1):
+            gs.column_dimensions[get_column_letter(i)].width = w
+        row = 1
+        gs.cell(row=row, column=1, value="Platform guides — what to have ready, and how to run SiteProof").font = Font(bold=True, size=16, color="1F2F6B")
+        row += 2
+
+        def joined(lines):
+            """Merge wrapped paragraph / list lines into one line each."""
+            out = []
+            for line in lines:
+                t = line.strip()
+                block = (not t or t.startswith("|") or t == "---" or re.match(r"^\d+\.\s", t)
+                         or (t.startswith("**") and t.endswith("**")))
+                if not block and out and out[-1].strip() and not out[-1].strip().startswith("|") \
+                        and not (out[-1].strip().startswith("**") and out[-1].strip().endswith("**")):
+                    out[-1] = out[-1].rstrip() + " " + t
+                else:
+                    out.append(line)
+            return out
+
+        def write_md(lines, row):
+            for line in joined(lines):
+                t = line.strip()
+                if not t or t == "---" or build_html.is_sep(t):
+                    continue
+                if t.startswith("|"):
+                    cells = [plain(build_html.inline(c)) for c in build_html.split_row(t)]
+                    header = cells[0] in ("Item", "Rule")
+                    for i, v in enumerate(cells, 1):
+                        c = gs.cell(row=row, column=i, value=v)
+                        c.alignment, c.border = wrap, border
+                        if header:
+                            c.fill, c.font = head_fill, head_font
+                elif t.startswith("**") and t.endswith("**"):
+                    gs.cell(row=row, column=1, value=plain(build_html.inline(t))).font = Font(bold=True, color="33415C")
+                elif re.match(r"^\d+\.\s", t):
+                    gs.cell(row=row, column=1, value=t.split(".", 1)[0] + ".").alignment = Alignment(horizontal="right", vertical="top")
+                    c = gs.cell(row=row, column=2, value=plain(build_html.inline(t.split(".", 1)[1].strip())))
+                    c.alignment = wrap
+                    gs.merge_cells(start_row=row, start_column=2, end_row=row, end_column=4)
+                elif line.startswith((" ", "\t")) and row > 1:
+                    prev = gs.cell(row=row - 1, column=2)
+                    prev.value = (prev.value or "") + " " + plain(build_html.inline(t))
+                    continue
+                else:
+                    c = gs.cell(row=row, column=1, value=plain(build_html.inline(t)))
+                    c.alignment = wrap
+                    gs.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+                row += 1
+            return row
+
+        row = write_md(gsec["intro_md"], row) + 1
+        for g in gsec["guides"]:
+            c = gs.cell(row=row, column=1, value=g["title"])
+            c.font = Font(bold=True, size=14, color="FFFFFF")
+            for i in range(1, 5):
+                gs.cell(row=row, column=i).fill = PatternFill("solid", fgColor="3557D6")
+            row = write_md(g["md"], row + 1) + 1
+
     wb.save(XLSX)
     print(f"Wrote {XLSX.name}: {len(checks)} checks")
 

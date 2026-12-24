@@ -10,8 +10,10 @@ Status: planning. Development hasn't started.
 ## Files
 
 - `QA-CHECKLIST.md` — the checklist / spec (master copy; edit this one).
-- `QA-CHECKLIST.html` — the same checklist with search, filters, Pass / Fail /
-  N/A marks and CSV export. Open it in a browser.
+- `QA-CHECKLIST.html` — the same checklist with a tab per platform (what to
+  have ready, how to get passwords / keys, steps to run SiteProof), search,
+  filters, Pass / Fail / N/A marks and CSV export. Live at
+  https://siteproof-weld-kappa.vercel.app
 - `build_html.py` — regenerates the HTML from the markdown:
 
   ```bash
