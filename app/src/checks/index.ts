@@ -3,6 +3,7 @@ import type { CheckModule } from '../core/types.js';
 import { accessibilityModule } from './accessibility.js';
 import { contentModule } from './content.js';
 import { detectionModule } from './detection.js';
+import { devicesModule } from './devices.js';
 import { formsModule } from './forms.js';
 import { httpModule } from './http.js';
 import { performanceModule } from './performance.js';
@@ -19,5 +20,6 @@ export const MODULES: CheckModule[] = [
   formsModule,
   accessibilityModule,
   responsiveModule,
+  devicesModule,
   performanceModule,
 ];

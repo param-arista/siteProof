@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Contact (good) — Forms fixture</title>
+<style>.err{color:#b00020;font-size:14px;display:block}.hp{position:absolute;left:-9999px}</style></head>
+<body><main><h1>Contact us</h1>
+<p>Required fields are marked *</p>
+<form id="good-contact" method="post" action="https://siteproof-weld-kappa.vercel.app/api/contact" novalidate>
+  <div class="hp" aria-hidden="true"><label for="hp">Leave this blank</label><input id="hp" name="website_hp" tabindex="-1" autocomplete="off"></div>
+  <p><label for="gname">Full name *</label><input id="gname" name="name" required autocomplete="name" aria-describedby="gname-err"><span id="gname-err" class="err"></span></p>
+  <p><label for="gemail">Email *</label><input id="gemail" name="email" type="email" required autocomplete="email" aria-describedby="gemail-err"><span id="gemail-err" class="err"></span></p>
+  <p><label for="gphone">Phone</label><input id="gphone" name="phone" type="tel" autocomplete="tel" aria-describedby="gphone-err"><span id="gphone-err" class="err"></span></p>
+  <p><label for="gmsg">Message *</label><textarea id="gmsg" name="message" required aria-describedby="gmsg-err"></textarea><span id="gmsg-err" class="err"></span></p>
+  <p><label><input type="checkbox" name="privacy_consent"> I agree to the <a href="/privacy.html">privacy policy</a></label></p>
+  <div role="alert" id="summary"></div>
+  <button type="submit">Send</button>
+</form>
+<script>
+  const form = document.getElementById('good-contact');
+  form.addEventListener('submit', (e) => {
+    const errs = [];
+    const check = (id, ok, msg) => {
+      const el = document.getElementById(id), out = document.getElementById(id + '-err');
+      if (ok) { el.removeAttribute('aria-invalid'); out.textContent = ''; } else { el.setAttribute('aria-invalid', 'true'); out.textContent = msg; errs.push(el); }
+    };
+    const v = (id) => document.getElementById(id).value.trim();
+    check('gname', v('gname').length > 0, 'Please enter your name.');
+    check('gemail', /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v('gemail')), 'Please enter a valid email address.');
+    check('gphone', v('gphone') === '' || v('gphone').replace(/\D/g, '').length >= 10, 'Please enter a valid phone number (10 digits).');
+    check('gmsg', v('gmsg').length > 0, 'Please enter a message.');
+    if (errs.length) { e.preventDefault(); errs[0].focus(); document.getElementById('summary').textContent = errs.length + ' fields need attention.'; return; }
+    e.preventDefault();
+    fetch(form.action, { method: 'POST', body: new FormData(form) });
+  });
+</script>
+</main><footer>© 2024–2026 Fixture Co</footer></body></html>

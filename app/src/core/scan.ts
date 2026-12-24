@@ -3,6 +3,7 @@
  * browser pass → check modules → merge with checklist metadata → score.
  */
 import { randomBytes } from 'node:crypto';
+import { mergeRendered } from '../checks/detection.js';
 import { MODULES } from '../checks/index.js';
 import { accessNeeded, unlock } from './access.js';
 import { createBrowserHandle } from './browser.js';
@@ -50,7 +51,28 @@ export function newScanRecord(url: string): ScanRecord {
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`${label} timed out after ${ms / 1000}s`)), ms))]);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<T>((_, rej) => {
+    timer = setTimeout(() => rej(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Bot protection (Vercel / Cloudflare / Akamai / Sucuri challenge pages) answers
+ * every automated request with a challenge, so nothing real could be checked.
+ * Returns the plain-language reason, or null. Pure.
+ */
+export function botWall(r: { status: number; headers: Record<string, string>; body: string }): string | null {
+  const h = (k: string) => (r.headers[k] ?? '').toLowerCase();
+  const head = r.body.slice(0, 20_000);
+  let who: string | null = null;
+  if (h('x-vercel-mitigated') === 'challenge' || /Vercel Security Checkpoint/i.test(head)) who = 'Vercel';
+  else if (h('cf-mitigated') === 'challenge' || (h('server') === 'cloudflare' && /Just a moment\.\.\.|cf-chl-|challenge-platform/i.test(head))) who = 'Cloudflare';
+  else if (/sucuri website firewall|Access Denied - Sucuri/i.test(head)) who = 'Sucuri';
+  else if (r.status === 403 && /Reference #\d+\.[0-9a-f]+/i.test(head) && h('server').includes('akamai')) who = 'Akamai';
+  if (!who || r.status < 400) return null;
+  return `The site's bot protection (${who}) blocked SiteProof, so nothing could be checked. Allow-list SiteProof or pause the challenge (e.g. Attack Challenge Mode / Bot Protection) for the test, then scan again.`;
 }
 
 /** Does a checklist "Applies" list cover this site? */
@@ -126,6 +148,8 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     let homeRaw = await http.request(startUrl, { follow: false });
     let home = await http.get(startUrl);
     if (home.error) throw new Error(`The site didn't answer (${home.error}). Check the address.`);
+    const wall = botWall(home);
+    if (wall) throw new Error(wall);
 
     const detection = detectPlatform(home);
     rec.detection = detection;
@@ -167,6 +191,8 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
       const batch = targets.slice(i, i + 2).map((t, j) => capturePage(browser, t.url, t.kind, artifacts, i + j));
       pages.push(...(await Promise.all(batch)));
     }
+    // the rendered home page shows what client-side sites hide from the raw HTML
+    Object.assign(detection, mergeRendered(detection, pages[0]?.html, home));
     rec.pages = pages.map((p) => ({ url: p.finalUrl, kind: p.kind, status: p.status, screenshot: p.screenshot }));
 
     if (!config.keys.pagespeed) rec.notes.push('Real-visitor speed data (PERF-14) needs a PageSpeed API key on the server.');

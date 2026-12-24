@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Enquiry — Forms fixture</title></head>
+<body><main><h1>Send an enquiry</h1>
+<form class="wpcf7-form" method="post" action="https://siteproof-weld-kappa.vercel.app/api/enquiry">
+  <p><label for="n">Name *</label><input id="n" name="name" required autocomplete="name"></p>
+  <p><label for="e">Email *</label><input id="e" type="email" name="email" required autocomplete="email"></p>
+  <p><label for="m">Enquiry *</label><textarea id="m" name="enquiry" required></textarea></p>
+  <p><label><input type="checkbox" name="consent" required> I agree to the privacy policy *</label></p>
+  <div class="g-recaptcha" data-sitekey="test"></div>
+  <button type="submit">Send enquiry</button>
+</form>
+</main><footer>© 2026 Fixture Co</footer></body></html>

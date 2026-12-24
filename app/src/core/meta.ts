@@ -14,7 +14,7 @@ export const META: Map<string, CheckMeta> = new Map(CHECKS.map((c) => [c.id, c])
 const PHASE1_PREFIX = /^(DET|HTTP|SEO|PERF|A11Y)-/;
 const PHASE1_EXTRA = new Set([
   'FUN-01', 'FUN-02', 'FUN-03', 'FUN-04', 'FUN-05', 'FUN-06', 'FUN-07', 'FUN-13',
-  'RES-01', 'RES-02', 'RES-03', 'RES-04',
+  'RES-01', 'RES-02', 'RES-03', 'RES-04', 'RES-05', 'RES-06', 'RES-07', 'RES-08', 'RES-09',
   ...Array.from({ length: 10 }, (_, i) => `FORM-${String(i + 1).padStart(2, '0')}`),
 ]);
 

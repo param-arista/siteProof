@@ -1,0 +1,9 @@
+# SiteProof fixture robots.txt
+User-agent: *
+Disallow: /staging/
+Allow: /
+
+User-agent: BadBot
+Disallow: /
+
+Sitemap: http://127.0.0.1:4320/sitemap.xml

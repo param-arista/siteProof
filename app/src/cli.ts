@@ -36,3 +36,5 @@ for (const r of rec.results) {
   console.log(`${r.id.padEnd(8)} ${r.status.padEnd(16)} ${r.message}`);
 }
 console.log(`Saved: data/scans/${rec.id}/scan.json`);
+// Module timers, keep-alive sockets and browser children must not keep the CLI alive.
+process.exit(0);

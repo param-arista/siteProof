@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>A11y fixture — problems</title>
+  <style>
+    body { font: 16px/1.4 system-ui, sans-serif; margin: 0; }
+    *:focus { outline: none; }
+    .bar { position: fixed; top: 0; left: 0; right: 0; height: 120px; background: #333; color: #fff; z-index: 10; }
+    .spacer { height: 140px; }
+    .light { color: #bbb; background: #fff; }
+    .box { height: 48px; width: 260px; overflow: hidden; border: 1px solid #ccc; line-height: 22px; }
+    .wide { width: 900px; background: #eee; }
+    p a { color: #333; text-decoration: none; }
+    .chat { position: fixed; bottom: 0; right: 0; width: 100%; height: 300px; background: rgba(240,240,240,0.98); z-index: 20; }
+  </style>
+  <script src="/a11y-widget-acsb.js"></script>
+</head>
+<body>
+  <div class="bar"><a href="/a11y-home.html" style="color:#fff">Home</a> <a href="/a11y-contact.html" style="color:#fff">Contact</a></div>
+  <div class="spacer"></div>
+  <div class="chat">Chat with us</div>
+  <h1>Problems</h1>
+  <p class="light">This grey text is far too light to read comfortably.</p>
+  <p>Our terms say a lot. <a href="/a11y-table.html">See the full terms here</a> before you buy anything at all.</p>
+  <img src="/a11y-dot.svg" width="40" height="40">
+  <a href="/a11y-table.html"><svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg></a>
+  <button><svg width="20" height="20"><rect width="16" height="16"/></svg></button>
+  <a href="/a11y-table.html">Read more</a> <a href="/a11y-home.html">click here</a>
+  <form>
+    <input type="text" name="email" placeholder="Email">
+    <input type="password" name="pw" autocomplete="off" onpaste="return false">
+    <select name="size"><option>S</option><option>M</option></select>
+  </form>
+  <div class="box">Fixed-height box: fits two lines of text until spacing grows.</div>
+  <div class="wide">This block is 900 pixels wide and will not fit a phone screen at all.</div>
+  <div id="dup">One</div><div id="dup">Two</div>
+  <div aria-labelledby="dup" role="region">Labelled by a duplicate</div>
+  <video src="/a11y-missing.mp4" autoplay></video>
+  <marquee>Sale! Sale! Sale!</marquee>
+  <p><a href="/a11y-guide.pdf">Size guide (PDF)</a></p>
+  <iframe src="/a11y-home.html" width="200" height="80"></iframe>
+  <p style="margin-top:600px"><a href="/a11y-home.html">Bottom link</a> <button>Buy now</button> <a href="#">Another</a></p>
+</body>
+</html>

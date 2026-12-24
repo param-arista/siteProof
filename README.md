@@ -28,3 +28,22 @@ Status: planning. Development hasn't started.
   ```bash
   python3 export.py
   ```
+
+## The SiteProof app (phase 1)
+
+The scanner lives in `app/`: paste a URL and get the phase-1 checks (detection, HTTP, passive security, SEO, speed, accessibility, content, forms, responsive, browsers and devices) as a report with PM / QA / Developer views and PDF / CSV / JSON export.
+
+```bash
+cd app
+npm install
+npm start                # http://127.0.0.1:4310
+npm run scan -- https://example.com --pages 5      # command line
+npm test                 # unit tests
+```
+
+- Needs Node 24 and Google Chrome. For Firefox / Safari (WebKit) checks: `npx playwright install firefox webkit`.
+- Set `SITEPROOF_SECRET` (32+ random characters) so saved site passwords survive restarts. Optional server keys: `PAGESPEED_API_KEY`, `SAFE_BROWSING_API_KEY`, `WPSCAN_API_TOKEN`.
+- Passwords for locked sites (staging login, Shopify store password…) are kept only in an encrypted HttpOnly cookie in the tester's browser, never on the server.
+- Scans are passive: no form is ever submitted, no attack payloads, no logins tried.
+- The app can't run on Vercel (it drives real browsers); use `app/Dockerfile` on any container host.
+- A site's bot protection (Vercel / Cloudflare challenge) blocks the scan — allow-list SiteProof or pause the challenge while testing.

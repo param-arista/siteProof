@@ -1,2 +1,34 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SiteProof</title></head>
-<body><h1>SiteProof</h1><p>UI coming (report-ui agent).</p></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SiteProof · website QA check</title>
+<meta name="description" content="Paste a website address and get a platform-aware QA report: security, SEO, speed, accessibility, content and store checks.">
+<meta name="theme-color" content="#1f2f6b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233557d6'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#/"><span class="logo" aria-hidden="true">✓</span> SiteProof</a>
+    <span class="tagline">Website QA in plain words</span>
+  </div>
+</header>
+<main id="main" class="wrap" tabindex="-1"></main>
+<footer class="foot">
+  <div class="wrap">
+    <p>SiteProof by Arista Systems · Reads the site the way a visitor does; never attacks it. ·
+      <a href="https://siteproof-weld-kappa.vercel.app" target="_blank" rel="noopener noreferrer">The full QA checklist<span class="sr-only"> (opens in a new tab)</span></a></p>
+  </div>
+</footer>
+<dialog id="lightbox" aria-label="Screenshot">
+  <div class="lb-bar"><button type="button" class="btn small" data-close>Close <span class="sr-only">screenshot</span></button></div>
+  <figure><img alt=""><figcaption></figcaption></figure>
+</dialog>
+<noscript><p class="wrap">SiteProof needs JavaScript switched on.</p></noscript>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

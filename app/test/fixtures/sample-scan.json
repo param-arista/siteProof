@@ -1,0 +1,1930 @@
+{
+ "id": "sample-demo",
+ "url": "https://demo-store.example.com/",
+ "state": "done",
+ "progress": {
+  "step": "Done",
+  "pct": 100
+ },
+ "createdAt": "2026-12-23T10:15:00.000Z",
+ "finishedAt": "2026-12-23T10:18:42.000Z",
+ "detection": {
+  "platform": "shopify",
+  "version": "Online Store 2.0",
+  "theme": "Dawn 15.0.0",
+  "plugins": [
+   "Judge.me Reviews",
+   "Klaviyo",
+   "Tidio Chat",
+   "ReConvert Upsell"
+  ],
+  "frontEnd": [
+   "Liquid",
+   "jQuery 1.12.4"
+  ],
+  "hosting": [
+   "Shopify",
+   "Cloudflare"
+  ],
+  "isStore": true,
+  "environment": "live",
+  "signals": [
+   "window.Shopify present",
+   "cdn.shopify.com assets",
+   "x-shopid header"
+  ]
+ },
+ "pages": [
+  {
+   "url": "https://demo-store.example.com/",
+   "kind": "home",
+   "status": 200,
+   "screenshot": "page-0-desktop.jpg"
+  },
+  {
+   "url": "https://demo-store.example.com/collections/all",
+   "kind": "category",
+   "status": 200,
+   "screenshot": "page-1-desktop.jpg"
+  },
+  {
+   "url": "https://demo-store.example.com/products/linen-shirt",
+   "kind": "product",
+   "status": 200,
+   "screenshot": "page-2-desktop.jpg"
+  },
+  {
+   "url": "https://demo-store.example.com/pages/about",
+   "kind": "other",
+   "status": 200
+  },
+  {
+   "url": "https://demo-store.example.com/pages/contact",
+   "kind": "contact",
+   "status": 200
+  },
+  {
+   "url": "https://demo-store.example.com/cart",
+   "kind": "cart",
+   "status": 200
+  }
+ ],
+ "results": [
+  {
+   "id": "DET-01",
+   "status": "info",
+   "message": "Shopify (Online Store 2.0)",
+   "data": {
+    "signals": [
+     "window.Shopify",
+     "cdn.shopify.com assets"
+    ]
+   },
+   "meta": {
+    "id": "DET-01",
+    "section": "0",
+    "sectionName": "Detection (runs first, decides which checks run)",
+    "sub": "",
+    "check": "Platform",
+    "plain": "Which platform the site is built on",
+    "rule": "Fingerprints in HTML, headers, cookies, asset URLs (table below)",
+    "wcag": "",
+    "auto": "A",
+    "severity": "I",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "—",
+    "effort": "—",
+    "whoConfirms": "Tool"
+   },
+   "severity": "I"
+  },
+  {
+   "id": "DET-03",
+   "status": "info",
+   "message": "Theme: Dawn 15.0.0",
+   "meta": {
+    "id": "DET-03",
+    "section": "0",
+    "sectionName": "Detection (runs first, decides which checks run)",
+    "sub": "",
+    "check": "Theme",
+    "plain": "Which theme / design template is used",
+    "rule": "WP /wp-content/themes/<name>/style.css, Shopify Shopify.theme, Magento /static/frontend/<Vendor>/<theme>/",
+    "wcag": "",
+    "auto": "A",
+    "severity": "I",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "—",
+    "effort": "—",
+    "whoConfirms": "Tool"
+   },
+   "severity": "I"
+  },
+  {
+   "id": "HTTP-01",
+   "status": "pass",
+   "message": "The home page opened (200) in 0.6 s",
+   "data": {
+    "status": 200,
+    "ttfbMs": 412
+   },
+   "meta": {
+    "id": "HTTP-01",
+    "section": "1",
+    "sectionName": "Availability and HTTP",
+    "sub": "",
+    "check": "Home page responds",
+    "plain": "The home page opens",
+    "rule": "200 within 10 s",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "HTTP-02",
+   "status": "pass",
+   "message": "http:// sends visitors to https:// with one 301 redirect",
+   "meta": {
+    "id": "HTTP-02",
+    "section": "1",
+    "sectionName": "Availability and HTTP",
+    "sub": "",
+    "check": "HTTP → HTTPS",
+    "plain": "Visitors are always sent to the secure (https) version",
+    "rule": "http:// 301s to https://",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "HTTP-06",
+   "status": "fail",
+   "message": "Missing pages answer \"200 OK\" instead of \"404 Not found\"",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/siteproof-check-a81f",
+     "detail": "A made-up address returned 200 and showed the home page",
+     "snippet": "HTTP/2 200\ncontent-type: text/html"
+    }
+   ],
+   "data": {
+    "status": 200
+   },
+   "meta": {
+    "id": "HTTP-06",
+    "section": "1",
+    "sectionName": "Availability and HTTP",
+    "sub": "",
+    "check": "Real 404",
+    "plain": "Missing pages show a proper \"not found\" error",
+    "rule": "/<random-string> returns 404 status, not 200 (\"soft 404\") or a redirect to home",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "HTTP-07",
+   "status": "manual",
+   "message": "Look at the \"page not found\" screen",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/siteproof-check-a81f",
+     "detail": "Screenshot of the not-found page",
+     "screenshot": "ev-http-07.jpg"
+    }
+   ],
+   "meta": {
+    "id": "HTTP-07",
+    "section": "1",
+    "sectionName": "Availability and HTTP",
+    "sub": "",
+    "check": "404 page is branded",
+    "plain": "The \"page not found\" screen helps visitors find their way",
+    "rule": "Has site header / navigation / search",
+    "wcag": "",
+    "auto": "P",
+    "severity": "L",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Designer",
+    "effort": "Quick",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "L"
+  },
+  {
+   "id": "HTTP-12",
+   "status": "pass",
+   "message": "No page showed a server error",
+   "meta": {
+    "id": "HTTP-12",
+    "section": "1",
+    "sectionName": "Availability and HTTP",
+    "sub": "",
+    "check": "Server errors while crawling",
+    "plain": "No page shows a server error",
+    "rule": "No 5xx on any crawled URL",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "SEC-01",
+   "status": "platform_managed",
+   "message": "Shopify manages the SSL certificate",
+   "data": {
+    "issuer": "Google Trust Services",
+    "daysLeft": 71
+   },
+   "meta": {
+    "id": "SEC-01",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2a. Transport and headers",
+    "check": "SSL certificate valid",
+    "plain": "The padlock (SSL certificate) is valid",
+    "rule": "Trusted chain, matches host, not expired",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "SEC-05",
+   "status": "platform_managed",
+   "message": "Shopify sends the HSTS header for you",
+   "meta": {
+    "id": "SEC-05",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2a. Transport and headers",
+    "check": "HSTS",
+    "plain": "Browsers are told to always use the secure version",
+    "rule": "Strict-Transport-Security with max-age ≥ 6 months",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEC-06",
+   "status": "platform_managed",
+   "message": "Shopify controls the Content-Security-Policy",
+   "meta": {
+    "id": "SEC-06",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2a. Transport and headers",
+    "check": "Content-Security-Policy",
+    "plain": "The site limits which scripts may run on it",
+    "rule": "Present (at least frame-ancestors)",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEC-15",
+   "status": "warn",
+   "message": "jQuery 1.12.4 has 3 known security holes",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "jquery-1.12.4.min.js loaded by a theme app",
+     "snippet": "<script src=\"https://cdn.example-app.com/jquery-1.12.4.min.js\">"
+    }
+   ],
+   "data": {
+    "library": "jquery",
+    "version": "1.12.4",
+    "cves": [
+     "CVE-2019-11358",
+     "CVE-2020-11022",
+     "CVE-2020-11023"
+    ]
+   },
+   "meta": {
+    "id": "SEC-15",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2a. Transport and headers",
+    "check": "Outdated JS libraries",
+    "plain": "No outdated code libraries with known holes",
+    "rule": "Known-vulnerable versions (jQuery < 3.5, etc.) via retire.js database",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEC-16",
+   "status": "not_run",
+   "message": "Needs a Google Safe Browsing key on the server",
+   "meta": {
+    "id": "SEC-16",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2a. Transport and headers",
+    "check": "Blacklists",
+    "plain": "The site isn't flagged as dangerous by Google",
+    "rule": "Google Safe Browsing / malware listing",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Big",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "SEC-41",
+   "status": "pass",
+   "message": "No secret keys found in page code",
+   "meta": {
+    "id": "SEC-41",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2d. More passive checks",
+    "check": "Secrets in page source / JS",
+    "plain": "No passwords or secret keys in the page code",
+    "rule": "No AWS keys (AKIA…), Stripe sk_live_, private tokens; Google / Firebase keys flagged for a restriction check",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "SEC-25",
+   "status": "na",
+   "message": "Doesn't apply to Shopify",
+   "meta": {
+    "id": "SEC-25",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2b. Exposed files and endpoints (one GET each, no exploitation)",
+    "check": "WP xmlrpc.php",
+    "plain": "WordPress's old remote-access door (xmlrpc) is closed",
+    "rule": "Disabled or blocked",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "WP"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "DNS-02",
+   "status": "fail",
+   "message": "No DMARC record: anyone can send email pretending to be this domain",
+   "evidence": [
+    {
+     "detail": "_dmarc.demo-store.example.com has no TXT record",
+     "snippet": "dig TXT _dmarc.demo-store.example.com → NXDOMAIN"
+    }
+   ],
+   "meta": {
+    "id": "DNS-02",
+    "section": "2",
+    "sectionName": "Security (passive)",
+    "sub": "2c. Domain and email DNS",
+    "check": "DMARC",
+    "plain": "Email spoofing protection (DMARC) is set up",
+    "rule": "Record present (p=none = warn)",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEO-01",
+   "status": "warn",
+   "message": "2 of 6 pages share the same title",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/pages/about",
+     "detail": "Title \"Demo Store\" also used on /pages/contact",
+     "selector": "head > title"
+    }
+   ],
+   "data": {
+    "duplicates": 2
+   },
+   "meta": {
+    "id": "SEO-01",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "<title>",
+    "plain": "Every page has a good, unique title for Google",
+    "rule": "Present, 30–60 characters, unique across crawled pages",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "SEO-02",
+   "status": "fail",
+   "message": "4 of 6 pages have no description for Google",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/collections/all",
+     "detail": "No <meta name=\"description\">"
+    },
+    {
+     "url": "https://demo-store.example.com/pages/about",
+     "detail": "No <meta name=\"description\">"
+    }
+   ],
+   "data": {
+    "missing": 4
+   },
+   "meta": {
+    "id": "SEO-02",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "Meta description",
+    "plain": "Every page has a description for Google results",
+    "rule": "Present, 70–160 characters, unique",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEO-03",
+   "status": "pass",
+   "message": "Every page has exactly one main heading",
+   "meta": {
+    "id": "SEO-03",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "H1",
+    "plain": "Every page has one main heading",
+    "rule": "Exactly one per page",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEO-06",
+   "status": "pass",
+   "message": "Google is allowed to index the live site",
+   "meta": {
+    "id": "SEO-06",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "Indexing on live",
+    "plain": "Google is allowed to show the live site",
+    "rule": "No noindex meta / X-Robots-Tag on live pages",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "SEO-14",
+   "status": "warn",
+   "message": "11 images have no description (alt text)",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Hero banner image has no alt",
+     "selector": ".banner__media img",
+     "snippet": "<img src=\"//demo-store.example.com/cdn/shop/files/hero.jpg\" width=\"1600\">",
+     "screenshot": "ev-seo-14.jpg"
+    }
+   ],
+   "data": {
+    "count": 11
+   },
+   "meta": {
+    "id": "SEO-14",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "Image alt text",
+    "plain": "Images have descriptions",
+    "rule": "Content images have alt",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "SEO-20",
+   "status": "pass",
+   "message": "Product links point to one address each",
+   "meta": {
+    "id": "SEO-20",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "Shopify duplicates",
+    "plain": "Shopify product pages aren't duplicated",
+    "rule": "/collections/x/products/y canonicalises to /products/y",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "SH"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "PERF-01",
+   "status": "fail",
+   "message": "Speed score 38 / 100 on a phone",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Lighthouse mobile performance 38"
+    }
+   ],
+   "data": {
+    "score": 38,
+    "lcpMs": 5120,
+    "cls": 0.31
+   },
+   "meta": {
+    "id": "PERF-01",
+    "section": "4",
+    "sectionName": "Performance",
+    "sub": "",
+    "check": "Lighthouse performance score",
+    "plain": "Overall speed score",
+    "rule": "≥ 90 good, 50–89 warn, < 50 fail",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Big",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "PERF-03",
+   "status": "fail",
+   "message": "The page jumps while loading (CLS 0.31)",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "The announcement bar pushes the page down after 1.4 s",
+     "selector": ".announcement-bar",
+     "screenshot": "ev-perf-03.jpg"
+    }
+   ],
+   "data": {
+    "cls": 0.31
+   },
+   "meta": {
+    "id": "PERF-03",
+    "section": "4",
+    "sectionName": "Performance",
+    "sub": "",
+    "check": "CLS",
+    "plain": "The page doesn't jump around while loading",
+    "rule": "≤ 0.1",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "PERF-08",
+   "status": "warn",
+   "message": "6 images are much bigger than shown",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "hero.jpg is 3200 px wide, shown at 1280 px (1.2 MB could be 180 KB)"
+    }
+   ],
+   "data": {
+    "savingsKb": 2140
+   },
+   "meta": {
+    "id": "PERF-08",
+    "section": "4",
+    "sectionName": "Performance",
+    "sub": "",
+    "check": "Images",
+    "plain": "Images are compressed and sized right",
+    "rule": "Modern format (WebP / AVIF), sized to display, loading=\"lazy\" below the fold, width / height set",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "PERF-14",
+   "status": "not_run",
+   "message": "Needs a PageSpeed API key on the server",
+   "meta": {
+    "id": "PERF-14",
+    "section": "4",
+    "sectionName": "Performance",
+    "sub": "",
+    "check": "Field data",
+    "plain": "Real visitors get a fast site (Google data)",
+    "rule": "CrUX \"good\" on all three Core Web Vitals",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Big",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "PERF-16",
+   "status": "warn",
+   "message": "4 apps load scripts on every page (410 KB)",
+   "evidence": [
+    {
+     "detail": "Reviews app 160 KB, chat 140 KB, upsell 70 KB, pop-up 40 KB"
+    }
+   ],
+   "data": {
+    "apps": 4,
+    "kb": 410
+   },
+   "meta": {
+    "id": "PERF-16",
+    "section": "4",
+    "sectionName": "Performance",
+    "sub": "",
+    "check": "Shopify apps",
+    "plain": "Shopify apps aren't slowing every page",
+    "rule": "Count of app scripts; flag apps loading on every page",
+    "wcag": "",
+    "auto": "P",
+    "severity": "M",
+    "applies": [
+     "SH"
+    ],
+    "fixBy": "Platform / app vendor",
+    "effort": "Medium",
+    "whoConfirms": "Developer"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "A11Y-01",
+   "status": "fail",
+   "message": "23 accessibility problems on 6 pages (8 serious)",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "axe-core found 23 violations"
+    }
+   ],
+   "data": {
+    "violations": 23,
+    "serious": 8
+   },
+   "meta": {
+    "id": "A11Y-01",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "axe-core scan",
+    "plain": "Automatic accessibility scan",
+    "rule": "Violations grouped by rule, impact and element",
+    "wcag": "Many (A / AA)",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "A11Y-02",
+   "status": "fail",
+   "message": "Some text is too light to read easily (2.8:1 on \"Free shipping\")",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Contrast 2.8:1 on \"Free shipping over €50\"",
+     "selector": ".announcement-bar__message",
+     "snippet": "color: #999999; background: #ffffff",
+     "screenshot": "ev-a11y-02.jpg"
+    }
+   ],
+   "data": {
+    "ratio": 2.8,
+    "needed": 4.5,
+    "axeRule": "color-contrast"
+   },
+   "meta": {
+    "id": "A11Y-02",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Colour contrast",
+    "plain": "Text is dark enough to read easily",
+    "rule": "4.5:1 text, 3:1 large text / UI",
+    "wcag": "1.4.3 (AA)",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Designer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "A11Y-04",
+   "status": "fail",
+   "message": "The newsletter field has no label",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Email input in the footer has only a placeholder",
+     "selector": "#NewsletterForm--footer",
+     "snippet": "<input type=\"email\" placeholder=\"Email\">"
+    }
+   ],
+   "data": {
+    "axeRule": "label"
+   },
+   "meta": {
+    "id": "A11Y-04",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Form labels",
+    "plain": "Every form field says what it's for",
+    "rule": "Every input has a label / aria-label",
+    "wcag": "1.3.1, 3.3.2, 4.1.2 (A)",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "A11Y-06",
+   "status": "pass",
+   "message": "A \"Skip to content\" link is the first thing keyboard users reach",
+   "meta": {
+    "id": "A11Y-06",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Skip link",
+    "plain": "Keyboard users can skip straight to the content",
+    "rule": "First focusable element skips to main content",
+    "wcag": "2.4.1 (A)",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "A11Y-07",
+   "status": "manual",
+   "message": "Try the whole site with the keyboard alone",
+   "meta": {
+    "id": "A11Y-07",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Keyboard reachability",
+    "plain": "Everything works with the keyboard alone",
+    "rule": "Tab through the page; every link / button reached, focus visible, no trap",
+    "wcag": "2.1.1, 2.1.2 (A), 2.4.7 (AA)",
+    "auto": "P",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "A11Y-08",
+   "status": "manual",
+   "message": "Open menus and pop-ups with the keyboard",
+   "meta": {
+    "id": "A11Y-08",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Menus and modals",
+    "plain": "Menus and pop-ups work with the keyboard",
+    "rule": "Open with keyboard, Esc closes, focus returns (cart drawer, mega menu, popups)",
+    "wcag": "2.1.2, 2.4.3 (A)",
+    "auto": "P",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "A11Y-14",
+   "status": "manual",
+   "message": "Listen with a screen reader",
+   "meta": {
+    "id": "A11Y-14",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Screen reader pass",
+    "plain": "The site works with a screen reader",
+    "rule": "NVDA / VoiceOver reading order, announcements",
+    "wcag": "Many (A / AA)",
+    "auto": "M",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Big",
+    "whoConfirms": "QA (trained)"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "A11Y-20",
+   "status": "manual",
+   "message": "Check the numbered tab order",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Tab order of the first 40 stops",
+     "screenshot": "ev-a11y-20.jpg"
+    }
+   ],
+   "meta": {
+    "id": "A11Y-20",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Tab order map",
+    "plain": "The keyboard moves through the page in a sensible order",
+    "rule": "Screenshot numbered 1, 2, 3… in keyboard order, for a person to judge whether it jumps around",
+    "wcag": "2.4.3 (A)",
+    "auto": "P",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "A11Y-30",
+   "status": "pass",
+   "message": "No accessibility overlay widget found",
+   "meta": {
+    "id": "A11Y-30",
+    "section": "5",
+    "sectionName": "Accessibility (WCAG 2.2 AA)",
+    "sub": "",
+    "check": "Accessibility overlay detected",
+    "plain": "No accessibility overlay widget relied on",
+    "rule": "accessiBe, UserWay, EqualWeb and similar flagged: overlays don't make a site compliant, and US lawsuits have named sites using them",
+    "wcag": "—",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Client",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "FUN-01",
+   "status": "fail",
+   "message": "2 links inside the site are broken",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/pages/about",
+     "detail": "\"Our story\" → /pages/our-story (404)"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Footer \"Size guide\" → /pages/sizes (404)"
+    }
+   ],
+   "data": {
+    "broken": [
+     "/pages/our-story",
+     "/pages/sizes"
+    ]
+   },
+   "meta": {
+    "id": "FUN-01",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "",
+    "check": "Broken internal links",
+    "plain": "No broken links inside the site",
+    "rule": "Crawl; any 4xx / 5xx",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "FUN-04",
+   "status": "warn",
+   "message": "1 code error in the browser console",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/products/linen-shirt",
+     "detail": "Uncaught TypeError: Cannot read properties of null (reading 'addEventListener')",
+     "snippet": "at upsell.js:14:22"
+    }
+   ],
+   "meta": {
+    "id": "FUN-04",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "",
+    "check": "JavaScript console errors",
+    "plain": "No code errors in the browser",
+    "rule": "Errors and uncaught exceptions on each page",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "FUN-06",
+   "status": "pass",
+   "message": "No dummy text or demo content left",
+   "meta": {
+    "id": "FUN-06",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "",
+    "check": "Placeholder content",
+    "plain": "No dummy text or demo content left",
+    "rule": "\"Lorem ipsum\", \"Sample product\", \"Hello world!\", \"Just another WordPress site\", demo images",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "FUN-07",
+   "status": "pass",
+   "message": "Footer year is 2026",
+   "meta": {
+    "id": "FUN-07",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "",
+    "check": "Copyright year",
+    "plain": "The footer year is current",
+    "rule": "Footer year = current year",
+    "wcag": "",
+    "auto": "A",
+    "severity": "L",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "L"
+  },
+  {
+   "id": "FUN-08",
+   "status": "manual",
+   "message": "Compare phone, email and address on each page",
+   "meta": {
+    "id": "FUN-08",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "",
+    "check": "Contact details",
+    "plain": "Phone, email and address are the same everywhere",
+    "rule": "Phone / email / address consistent across pages; tel: / mailto: links work",
+    "wcag": "",
+    "auto": "P",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Quick",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "FUN-13",
+   "status": "pass",
+   "message": "Privacy, terms, refund and shipping policies all exist",
+   "meta": {
+    "id": "FUN-13",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "",
+    "check": "Legal pages",
+    "plain": "Privacy, terms and store policy pages exist",
+    "rule": "Privacy, Terms; for stores also Refund / Returns, Shipping, Contact (Shopify / payment-gateway requirement)",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Content editor",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "FORM-03",
+   "status": "pass",
+   "message": "Every form sends over https",
+   "meta": {
+    "id": "FORM-03",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "6a. Forms (FUN-09 / FUN-10 moved here)",
+    "check": "Secure destination",
+    "plain": "Forms send data securely",
+    "rule": "Posts over HTTPS; destination domain listed (own site or a third party)",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "FORM-13",
+   "status": "manual",
+   "message": "Ask the client whether the test message arrived",
+   "meta": {
+    "id": "FORM-13",
+    "section": "6",
+    "sectionName": "Content and functional",
+    "sub": "6a. Forms (FUN-09 / FUN-10 moved here)",
+    "check": "Owner notification",
+    "plain": "The business receives the message",
+    "rule": "Site owner's notification email / CRM / Sheet entry received: automatic only if the client adds the QA inbox as a recipient",
+    "wcag": "",
+    "auto": "M",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Client",
+    "effort": "Quick",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "RES-02",
+   "status": "pass",
+   "message": "No sideways scrolling at 320, 390, 768 and 1280 px",
+   "meta": {
+    "id": "RES-02",
+    "section": "7",
+    "sectionName": "Responsive and cross-browser",
+    "sub": "",
+    "check": "Horizontal scroll",
+    "plain": "No sideways scrolling on any screen size",
+    "rule": "scrollWidth > viewport at any width",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "RES-05",
+   "status": "warn",
+   "message": "5 buttons are smaller than 24 × 24 px on phones",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Social icons in the footer are 18 × 18 px",
+     "selector": ".list-social__link"
+    }
+   ],
+   "meta": {
+    "id": "RES-05",
+    "section": "7",
+    "sectionName": "Responsive and cross-browser",
+    "sub": "",
+    "check": "Tap targets",
+    "plain": "Buttons are big enough to tap",
+    "rule": "≥ 24×24 px (WCAG 2.2) / 48 px recommended, not overlapping",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Designer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "RES-08",
+   "status": "manual",
+   "message": "Check sticky bars on a phone",
+   "meta": {
+    "id": "RES-08",
+    "section": "7",
+    "sectionName": "Responsive and cross-browser",
+    "sub": "",
+    "check": "Sticky / fixed elements",
+    "plain": "Sticky bars and chat buttons don't cover content",
+    "rule": "Header, chat widget, cookie banner don't cover content or buttons on mobile",
+    "wcag": "",
+    "auto": "P",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Designer",
+    "effort": "Quick",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "RES-07",
+   "status": "warn",
+   "message": "Works on 5 of 6 browser and device combinations; Safari on iPhone scrolls sideways",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "iPhone 15 · Safari",
+     "screenshot": "ev-res-07-iphone-safari.jpg"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Pixel 8 · Chrome",
+     "screenshot": "ev-res-07-pixel-chrome.jpg"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "iPad Air · Safari",
+     "screenshot": "ev-res-07-ipad-safari.jpg"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Desktop 1280 · Chrome",
+     "screenshot": "ev-res-07-desktop-chrome.jpg"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Desktop 1280 · Firefox",
+     "screenshot": "ev-res-07-desktop-firefox.jpg"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Desktop 1440 · Safari",
+     "screenshot": "ev-res-07-desktop-safari.jpg"
+    }
+   ],
+   "data": {
+    "combinations": [
+     {
+      "device": "iPhone 15",
+      "browser": "Safari",
+      "engine": "webkit",
+      "loaded": true,
+      "errors": 0,
+      "navOk": true,
+      "overflow": true,
+      "brokenImages": 0,
+      "screenshot": "ev-res-07-iphone-safari.jpg"
+     },
+     {
+      "device": "Pixel 8",
+      "browser": "Chrome",
+      "engine": "chromium",
+      "loaded": true,
+      "errors": 1,
+      "navOk": true,
+      "overflow": false,
+      "brokenImages": 0,
+      "screenshot": "ev-res-07-pixel-chrome.jpg"
+     },
+     {
+      "device": "iPad Air",
+      "browser": "Safari",
+      "engine": "webkit",
+      "loaded": true,
+      "errors": 0,
+      "navOk": true,
+      "overflow": false,
+      "brokenImages": 0,
+      "screenshot": "ev-res-07-ipad-safari.jpg"
+     },
+     {
+      "device": "Desktop 1280",
+      "browser": "Chrome",
+      "engine": "chromium",
+      "loaded": true,
+      "errors": 0,
+      "navOk": true,
+      "overflow": false,
+      "brokenImages": 0,
+      "screenshot": "ev-res-07-desktop-chrome.jpg"
+     },
+     {
+      "device": "Desktop 1280",
+      "browser": "Firefox",
+      "engine": "firefox",
+      "loaded": true,
+      "errors": 0,
+      "navOk": true,
+      "overflow": false,
+      "brokenImages": 2,
+      "screenshot": "ev-res-07-desktop-firefox.jpg"
+     },
+     {
+      "device": "Desktop 1440",
+      "browser": "Safari",
+      "engine": "webkit",
+      "loaded": false,
+      "errors": 0,
+      "navOk": false,
+      "overflow": false,
+      "brokenImages": 0,
+      "screenshot": "ev-res-07-desktop-safari.jpg"
+     }
+    ]
+   },
+   "meta": {
+    "id": "RES-07",
+    "section": "7",
+    "sectionName": "Responsive and cross-browser",
+    "sub": "",
+    "check": "Browsers",
+    "plain": "Works in Chrome, Firefox and Safari",
+    "rule": "Chromium, Firefox, WebKit (Safari engine) — console errors and screenshot diff",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "RES-09",
+   "status": "warn",
+   "message": "The home page header looks different from the last check (6% of pixels changed)",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "Before (scan of 16 Dec 2026)",
+     "screenshot": "ev-res-09-before.jpg"
+    },
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "After (this scan)",
+     "screenshot": "ev-res-09-after.jpg"
+    }
+   ],
+   "data": {
+    "diffPct": 6.1,
+    "previousScan": "sample-prev"
+   },
+   "meta": {
+    "id": "RES-09",
+    "section": "7",
+    "sectionName": "Responsive and cross-browser",
+    "sub": "",
+    "check": "Visual regression",
+    "plain": "Nothing changed unexpectedly since the last check",
+    "rule": "Compare screenshots with a previous run of the same URL",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "TRK-01",
+   "status": "info",
+   "message": "Google Analytics 4, Meta Pixel, TikTok Pixel",
+   "data": {
+    "trackers": [
+     "GA4 G-ABC123",
+     "Meta 1234567890",
+     "TikTok C9ABC"
+    ]
+   },
+   "meta": {
+    "id": "TRK-01",
+    "section": "8",
+    "sectionName": "Analytics, tracking and privacy",
+    "sub": "",
+    "check": "Tags detected",
+    "plain": "Which analytics and ad trackers are on the site",
+    "rule": "GA4, GTM, Meta Pixel, TikTok, Clarity, Hotjar, Google Ads, Klaviyo",
+    "wcag": "",
+    "auto": "A",
+    "severity": "I",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "—",
+    "effort": "—",
+    "whoConfirms": "Tool"
+   },
+   "severity": "I"
+  },
+  {
+   "id": "TRK-02",
+   "status": "fail",
+   "message": "Google Analytics is loaded twice (numbers are doubled)",
+   "evidence": [
+    {
+     "detail": "G-ABC123 found in theme.liquid and in the Google & YouTube app"
+    }
+   ],
+   "meta": {
+    "id": "TRK-02",
+    "section": "8",
+    "sectionName": "Analytics, tracking and privacy",
+    "sub": "",
+    "check": "Duplicates",
+    "plain": "No tracker is loaded twice (doubles the numbers)",
+    "rule": "Same GA4 ID / pixel loaded twice",
+    "wcag": "",
+    "auto": "A",
+    "severity": "M",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Quick",
+    "whoConfirms": "Tool"
+   },
+   "severity": "M"
+  },
+  {
+   "id": "TRK-05",
+   "status": "warn",
+   "message": "Meta Pixel fires before the visitor agrees to cookies",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/",
+     "detail": "facebook.com/tr request sent 0.8 s after load, before consent"
+    }
+   ],
+   "meta": {
+    "id": "TRK-05",
+    "section": "8",
+    "sectionName": "Analytics, tracking and privacy",
+    "sub": "",
+    "check": "Tracking before consent",
+    "plain": "No tracking before the visitor agrees",
+    "rule": "Cookies / network calls to trackers before the banner is accepted",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "All"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "EC-01",
+   "status": "pass",
+   "message": "Product pages show price, photo and a buy button",
+   "meta": {
+    "id": "EC-01",
+    "section": "9",
+    "sectionName": "E-commerce flow (only when DET-07 = store)",
+    "sub": "",
+    "check": "Product page",
+    "plain": "Product pages show price, photo and a buy button",
+    "rule": "Find one product (sitemap / products.json / category link); price, title, image, add-to-cart button visible",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "EC"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "EC-02",
+   "status": "manual",
+   "message": "Pick another size and colour",
+   "meta": {
+    "id": "EC-02",
+    "section": "9",
+    "sectionName": "E-commerce flow (only when DET-07 = store)",
+    "sub": "",
+    "check": "Variants",
+    "plain": "Choosing size / colour updates price and photo",
+    "rule": "Choosing a variant updates price / image / availability",
+    "wcag": "",
+    "auto": "P",
+    "severity": "H",
+    "applies": [
+     "EC"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Anyone"
+   },
+   "severity": "H"
+  },
+  {
+   "id": "EC-03",
+   "status": "pass",
+   "message": "Add to cart worked (cart count went from 0 to 1)",
+   "meta": {
+    "id": "EC-03",
+    "section": "9",
+    "sectionName": "E-commerce flow (only when DET-07 = store)",
+    "sub": "",
+    "check": "Add to cart",
+    "plain": "Add to cart works",
+    "rule": "Click add-to-cart; cart count / drawer updates; cart API shows the item",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "EC"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "EC-05",
+   "status": "blocked",
+   "message": "Checkout showed a bot challenge, so it couldn't be tested",
+   "evidence": [
+    {
+     "url": "https://demo-store.example.com/checkouts/cn/abc",
+     "detail": "Cloudflare / Shopify bot challenge page",
+     "screenshot": "ev-ec-05.jpg"
+    }
+   ],
+   "meta": {
+    "id": "EC-05",
+    "section": "9",
+    "sectionName": "E-commerce flow (only when DET-07 = store)",
+    "sub": "",
+    "check": "Checkout reachable",
+    "plain": "The checkout opens",
+    "rule": "\"Checkout\" leads to the checkout page (stop there)",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "EC"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "EC-13c",
+   "status": "na",
+   "message": "Store is not in test mode, so no test order was placed",
+   "meta": {
+    "id": "EC-13c",
+    "section": "9",
+    "sectionName": "E-commerce flow (only when DET-07 = store)",
+    "sub": "",
+    "check": "Test order",
+    "plain": "A test order goes through",
+    "rule": "Only when the store is visibly in test mode (table below): test-card order, thank-you page, order number, confirmation email in the QA inbox",
+    "wcag": "",
+    "auto": "A",
+    "severity": "C",
+    "applies": [
+     "EC"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "C"
+  },
+  {
+   "id": "SEO-13",
+   "status": "error",
+   "message": "The check crashed: unexpected structured-data format",
+   "data": {
+    "error": "TypeError: offers.map is not a function"
+   },
+   "meta": {
+    "id": "SEO-13",
+    "section": "3",
+    "sectionName": "SEO",
+    "sub": "",
+    "check": "Product schema",
+    "plain": "Products show price and stock in Google results",
+    "rule": "Product with price, priceCurrency, availability; reviews only if real",
+    "wcag": "",
+    "auto": "A",
+    "severity": "H",
+    "applies": [
+     "EC"
+    ],
+    "fixBy": "Developer",
+    "effort": "Medium",
+    "whoConfirms": "Tool"
+   },
+   "severity": "H"
+  }
+ ],
+ "summary": {
+  "score": 66,
+  "light": "red",
+  "categories": [
+   {
+    "section": "0",
+    "name": "Detection (runs first, decides which checks run)",
+    "score": null,
+    "counts": {
+     "info": 2
+    }
+   },
+   {
+    "section": "1",
+    "name": "Availability and HTTP",
+    "score": 89,
+    "counts": {
+     "pass": 3,
+     "fail": 1,
+     "manual": 1
+    }
+   },
+   {
+    "section": "2",
+    "name": "Security (passive)",
+    "score": 72,
+    "counts": {
+     "platform_managed": 3,
+     "warn": 1,
+     "not_run": 1,
+     "pass": 1,
+     "na": 1,
+     "fail": 1
+    }
+   },
+   {
+    "section": "3",
+    "name": "SEO",
+    "score": 74,
+    "counts": {
+     "warn": 2,
+     "fail": 1,
+     "pass": 3,
+     "error": 1
+    }
+   },
+   {
+    "section": "4",
+    "name": "Performance",
+    "score": 19,
+    "counts": {
+     "fail": 2,
+     "warn": 2,
+     "not_run": 1
+    }
+   },
+   {
+    "section": "5",
+    "name": "Accessibility (WCAG 2.2 AA)",
+    "score": 29,
+    "counts": {
+     "fail": 3,
+     "pass": 2,
+     "manual": 4
+    }
+   },
+   {
+    "section": "6",
+    "name": "Content and functional",
+    "score": 71,
+    "counts": {
+     "fail": 1,
+     "warn": 1,
+     "pass": 4,
+     "manual": 2
+    }
+   },
+   {
+    "section": "7",
+    "name": "Responsive and cross-browser",
+    "score": 68,
+    "counts": {
+     "pass": 1,
+     "warn": 3,
+     "manual": 1
+    }
+   },
+   {
+    "section": "8",
+    "name": "Analytics, tracking and privacy",
+    "score": 31,
+    "counts": {
+     "info": 1,
+     "fail": 1,
+     "warn": 1
+    }
+   },
+   {
+    "section": "9",
+    "name": "E-commerce flow (only when DET-07 = store)",
+    "score": 100,
+    "counts": {
+     "pass": 2,
+     "manual": 1,
+     "blocked": 1,
+     "na": 1
+    }
+   }
+  ],
+  "counts": {
+   "info": 3,
+   "pass": 16,
+   "fail": 10,
+   "manual": 9,
+   "platform_managed": 3,
+   "warn": 10,
+   "not_run": 2,
+   "na": 2,
+   "blocked": 1,
+   "error": 1
+  },
+  "failedBySeverity": {
+   "M": 4,
+   "H": 6
+  },
+  "byFixBy": {
+   "Developer": 12,
+   "Content editor": 5,
+   "Platform / app vendor": 1,
+   "Designer": 2
+  },
+  "byEffort": {
+   "Quick": 11,
+   "Medium": 8,
+   "Big": 1
+  }
+ },
+ "notes": [
+  "Real-visitor speed data (PERF-14) needs a PageSpeed API key on the server.",
+  "Google Safe Browsing (SEC-16) needs an API key on the server.",
+  "Checkout checks were blocked by a bot challenge — confirm them by hand."
+ ]
+}

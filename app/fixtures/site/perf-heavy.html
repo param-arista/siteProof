@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Perf fixture — heavy page</title>
+  <!-- Deliberate problems for PERF checks: render-blocking CSS + JS in head,
+       a huge lazy-loaded hero PNG with no width / height, a long main-thread task,
+       mostly unused JavaScript. -->
+  <link rel="stylesheet" href="/perf-blocking.css">
+  <script src="/perf-blocking.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Heavy page</h1>
+    <img src="/perf-hero.png" alt="Noise hero" loading="lazy" style="width:100%">
+    <p>This page is slow on purpose.</p>
+    <img src="/perf-hero.png?second" alt="Below the fold" style="margin-top:3000px;width:300px">
+  </main>
+  <script>
+    // ~600 ms of main-thread work after load
+    const end = performance.now() + 600; while (performance.now() < end) {}
+  </script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A11y fixture — good home</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 0; color: #222; }
+    .skip { position: absolute; left: -9999px; }
+    .skip:focus { left: 8px; top: 8px; background: #fff; padding: 4px; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+    main a { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to main content</a>
+  <header><nav aria-label="Main"><a href="/a11y-bad.html">Problem page</a> <a href="/a11y-table.html">Price table</a> <a href="/a11y-contact.html">Contact us</a></nav>
+    <button type="button" aria-expanded="false" aria-controls="m1" id="menu-btn">Menu</button>
+    <ul id="m1" hidden><li><a href="/a11y-bad.html">Problems</a></li></ul>
+  </header>
+  <main id="content">
+    <h1>Accessible fixture home</h1>
+    <p>This page is meant to pass. Read our <a href="/a11y-table.html">price table</a> for details.</p>
+    <img src="/a11y-dot.svg" alt="A blue dot" width="40" height="40">
+    <form><label for="q">Search</label> <input id="q" name="q"> <button>Go</button></form>
+  </main>
+  <footer><a href="/a11y-contact.html">Contact us</a> · <a href="/a11y-statement.html">Accessibility statement</a></footer>
+  <script>
+    const b = document.getElementById('menu-btn'), m = document.getElementById('m1');
+    b.addEventListener('click', () => { const open = b.getAttribute('aria-expanded') === 'true'; b.setAttribute('aria-expanded', String(!open)); m.hidden = open; });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && b.getAttribute('aria-expanded') === 'true') { b.setAttribute('aria-expanded', 'false'); m.hidden = true; b.focus(); } });
+  </script>
+</body>
+</html>
