@@ -17,3 +17,12 @@ Status: planning. Development hasn't started.
   ```bash
   python3 build_html.py
   ```
+- `QA-CHECKLIST.xlsx` — Excel version for QA: one row per check, QA status
+  drop-down, notes column, Summary sheet with live counts per category.
+- `QA-CHECKLIST.pdf` — print / share version (A4 landscape).
+- `export.py` — regenerates the HTML, Excel and PDF in one go (needs
+  `openpyxl` and Google Chrome):
+
+  ```bash
+  python3 export.py
+  ```
