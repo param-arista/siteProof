@@ -63,10 +63,14 @@ def build_xlsx(sections, checks):
     # ---- Checklist -------------------------------------------------------
     ws = wb.active
     ws.title = "Checklist"
-    cols = [("ID", 11), ("Category", 26), ("Sub-group", 18), ("Check", 34),
-            ("How / pass rule", 60), ("Automation", 20), ("Severity", 15),
-            ("Applies to", 16), ("QA status", 17), ("Page / URL tested", 30),
+    cols = [("ID", 11), ("Category", 24), ("Sub-group", 16), ("Plain headline", 38),
+            ("Check", 26), ("How / pass rule", 55), ("WCAG", 16), ("Automation", 18),
+            ("Who confirms", 14), ("Severity", 13), ("Fix by", 18), ("Effort", 10),
+            ("Applies to", 14), ("QA status", 17), ("Page / URL tested", 30),
             ("Notes / evidence", 40)]
+    names = [n for n, _ in cols]
+    L = lambda name: get_column_letter(names.index(name) + 1)
+    SEVC, STC = L("Severity"), L("QA status")
     for i, (name, width) in enumerate(cols, 1):
         c = ws.cell(row=1, column=i, value=name)
         c.fill, c.font, c.border = head_fill, head_font, border
@@ -76,31 +80,33 @@ def build_xlsx(sections, checks):
 
     for r, chk in enumerate(checks, 2):
         sev = severity(chk["sev"])
-        row = [chk["id"], sec_name[chk["section"]], plain(chk["sub"]), plain(chk["check"]),
-               plain(chk["rule"]), AUTO.get(chk["auto"], chk["auto"]), sev, chk["applies"],
-               "Not checked", "", ""]
+        row = [chk["id"], sec_name[chk["section"]], plain(chk["sub"]), plain(chk["plain"]),
+               plain(chk["check"]), plain(chk["rule"]), plain(chk["wcag"]),
+               AUTO.get(chk["auto"], chk["auto"]), chk["who"], sev, chk["fix"], chk["effort"],
+               chk["applies"], "Not checked", "", ""]
         for i, v in enumerate(row, 1):
             c = ws.cell(row=r, column=i, value=v)
             c.alignment, c.border = wrap, border
         ws.cell(row=r, column=1).font = Font(bold=True, name="Menlo", size=10)
+        ws.cell(row=r, column=4).font = Font(bold=True)
         key = sev.split(" / ")[0]
-        sc = ws.cell(row=r, column=7)
+        sc = ws.cell(row=r, column=names.index("Severity") + 1)
         sc.fill = PatternFill("solid", fgColor=SEV_FILL[key])
         sc.font = Font(bold=True, color=SEV_FONT[key])
 
     last = len(checks) + 1
     dv = DataValidation(type="list", formula1='"' + ",".join(STATUSES) + '"', allow_blank=True)
-    dv.add(f"I2:I{last}")
+    dv.add(f"{STC}2:{STC}{last}")
     ws.add_data_validation(dv)
-    status_rng = f"I2:I{last}"
+    status_rng = f"{STC}2:{STC}{last}"
     for value, fill, font in [("Pass", "DFF3DC", "2F7D32"), ("Fail", "FDE2DF", "B42318"),
                               ("N/A", "EEF1F5", "5B6575"), ("Blocked", "FFF1D6", "A15C07"),
                               ("Platform-managed", "E4ECFF", "2742A8")]:
         ws.conditional_formatting.add(status_rng, CellIsRule(
             operator="equal", formula=[f'"{value}"'],
             fill=PatternFill("solid", fgColor=fill), font=Font(bold=True, color=font)))
-    ws.freeze_panes = "B2"
-    ws.auto_filter.ref = f"A1:K{last}"
+    ws.freeze_panes = "E2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{last}"
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
@@ -126,7 +132,7 @@ def build_xlsx(sections, checks):
         c = sm.cell(row=hdr_row, column=i, value=h)
         c.fill, c.font, c.border = head_fill, head_font, border
     rng_cat = f"Checklist!$B$2:$B${last}"
-    rng_st = f"Checklist!$I$2:$I${last}"
+    rng_st = f"Checklist!${STC}$2:${STC}${last}"
     r = hdr_row
     for r, cat in enumerate(categories, hdr_row + 1):
         sm.cell(row=r, column=1, value=cat)
@@ -148,9 +154,9 @@ def build_xlsx(sections, checks):
 
     crit = tot + 2
     sm.cell(row=crit, column=1, value="Critical checks failed").font = Font(bold=True, color="B42318")
-    sm.cell(row=crit, column=2, value=f'=COUNTIFS(Checklist!$G$2:$G${last},"Critical*",{rng_st},"Fail")')
+    sm.cell(row=crit, column=2, value=f'=COUNTIFS(Checklist!${SEVC}$2:${SEVC}${last},"Critical*",{rng_st},"Fail")')
     sm.cell(row=crit + 1, column=1, value="High checks failed").font = Font(bold=True, color="C4320A")
-    sm.cell(row=crit + 1, column=2, value=f'=COUNTIFS(Checklist!$G$2:$G${last},"High*",{rng_st},"Fail")')
+    sm.cell(row=crit + 1, column=2, value=f'=COUNTIFS(Checklist!${SEVC}$2:${SEVC}${last},"High*",{rng_st},"Fail")')
     sm.cell(row=crit + 3, column=1,
             value="Set each check's QA status on the Checklist sheet; these counts update by themselves.").font = Font(italic=True, color="5B6575")
 
@@ -171,6 +177,18 @@ def build_xlsx(sections, checks):
         ("MG", "Magento"), ("DR", "Drupal"), ("JM", "Joomla"), ("BC", "BigCommerce"),
         ("WX", "Wix"), ("SQ", "Squarespace"), ("WF", "Webflow"),
         ("EC", "Any e-commerce site"),
+        ("", ""), ("Fix by", ""),
+        ("Content editor", "Text, images, pages — no code needed."),
+        ("Designer", "Colours, sizes, layout, focus styles."),
+        ("Developer", "Code, server, DNS, platform settings."),
+        ("Platform / app vendor", "A Shopify / Wix app or the hosting company has to change it."),
+        ("Client", "A business decision or account (domain renewal, plan, payment gateway)."),
+        ("", ""), ("Effort", ""),
+        ("Quick", "Minutes to an hour."), ("Medium", "A few hours to a day."), ("Big", "More than a day, or a project."),
+        ("", ""), ("Who confirms (P / M checks)", ""),
+        ("Anyone", "No technical knowledge needed — steps in the HTML / PDF section 11."),
+        ("QA / QA (trained)", "QA tester; screen-reader checks need some training."),
+        ("Developer", "Needs code or server access."), ("Tool", "Fully automatic."),
         ("", ""), ("QA status", ""),
         ("Pass / Fail / N/A", "Result of the check on this site."),
         ("Blocked", "Couldn't be tested (bot protection, captcha, login needed, page missing)."),
@@ -201,12 +219,13 @@ def build_pdf():
 @page{size:A4 landscape;margin:10mm}
 @media print{
   header.top{padding:0 0 6px}header.top p{display:none}
-  .stats{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+  .stats{grid-template-columns:repeat(6,minmax(0,1fr))!important}
   .stat{box-shadow:none;border:1px solid #e3e7ee;padding:8px 12px}
   th,td{padding:5px 8px;font-size:11px}
   section.card{break-inside:auto}tr{break-inside:avoid}thead{display:table-header-group}
   details summary{display:none}footer{display:none}
   th:last-child{width:70px}
+  body.plain .tcol{display:table-cell}
 }
 </style>""")
     tmp = HERE / ".print.html"

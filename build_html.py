@@ -127,6 +127,8 @@ def parse(md):
                 i += 1
                 c_rule = col(head, "how", "pass rule")
                 c_auto, c_sev, c_app = col(head, "auto"), col(head, "sev"), col(head, "applies")
+                c_plain, c_fix, c_eff = col(head, "plain"), col(head, "fix by"), col(head, "effort")
+                c_who, c_wcag = col(head, "who confirms"), col(head, "wcag")
                 while i < len(L) and L[i].strip().startswith("|"):
                     if is_sep(L[i]):
                         i += 1
@@ -140,6 +142,11 @@ def parse(md):
                         "auto": get(c_auto, "A"),
                         "sev": get(c_sev, "—"),
                         "applies": get(c_app, "All"),
+                        "plain": inline(get(c_plain)),
+                        "fix": get(c_fix, "—"),
+                        "effort": get(c_eff, "—"),
+                        "who": get(c_who, "Tool"),
+                        "wcag": inline(get(c_wcag)),
                         "section": sec["num"],
                         "sub": sub,
                         "text": re.sub(r"[`*]", "", " ".join(r)).lower(),
@@ -174,13 +181,25 @@ header.top h1{margin:0 0 6px;font-size:26px}
 header.top p{margin:0;opacity:.85}
 .wrap{max-width:1240px;margin:0 auto;padding:0 20px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:-52px}
-@media(min-width:760px){.stats{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(min-width:760px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1100px){.stats{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .stat{background:var(--card);border-radius:12px;padding:14px 16px;box-shadow:0 2px 10px rgba(20,30,60,.08)}
 .stat b{display:block;font-size:26px}
 .stat span{color:var(--muted);font-size:13px}
 .toolbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0;margin-top:8px;border-bottom:1px solid var(--line)}
 .toolbar .row{display:grid;grid-template-columns:1fr;gap:8px}
-@media(min-width:900px){.toolbar .row{grid-template-columns:2fr repeat(4,minmax(0,1fr)) auto}}
+@media(min-width:760px){.toolbar .row{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1100px){.toolbar .row{grid-template-columns:2fr repeat(8,minmax(0,1fr))}}
+td.chk{min-width:230px}
+.tech{color:#5b6575;font-size:12.5px;margin-top:2px}
+.wcag{background:#eaf4f4;color:#0f5c5c}
+.fix{font-size:12.5px;white-space:nowrap}
+.eff-Quick{background:#e8f3e2;color:#3e6e2f}.eff-Medium{background:#fdf3dc;color:#a15c07}.eff-Big{background:#fde8e6;color:#b42318}
+.who-Anyone{background:#e4ecff;color:#2742a8}
+body.plain .tcol{display:none}
+.dl{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.dl a{color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.4);padding:6px 12px;border-radius:8px;text-decoration:none;font-size:14px}
+.dl a:hover{background:rgba(255,255,255,.28)}
 input,select,button{font:inherit;padding:8px 10px;border:1px solid #cfd6e2;border-radius:8px;background:#fff;color:var(--ink)}
 button{cursor:pointer}
 button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -223,7 +242,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><h1>__TITLE__</h1><p>Paste a URL → detect the platform → run every check that applies → one report.</p></div></header>
+<header class="top"><div class="wrap"><h1>__TITLE__</h1><p>Paste a URL → detect the platform → run every check that applies → one report.</p>
+<div class="dl"><a href="QA-CHECKLIST.xlsx" download>Download Excel</a><a href="QA-CHECKLIST.pdf" target="_blank" rel="noopener">Open PDF</a><a href="https://github.com/param-arista/siteProof" target="_blank" rel="noopener">GitHub repo</a></div></div></header>
 <div class="wrap">
   <div class="stats" id="stats"></div>
 
@@ -247,6 +267,17 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
       <select id="fSev" aria-label="Severity">
         <option value="">Any severity</option><option value="C">Critical</option><option value="H">High</option>
         <option value="M">Medium</option><option value="L">Low</option><option value="info">Info</option>
+      </select>
+      <select id="fFix" aria-label="Fix by">
+        <option value="">Anyone fixes</option><option>Content editor</option><option>Designer</option>
+        <option>Developer</option><option>Platform / app vendor</option><option>Client</option>
+      </select>
+      <select id="fWho" aria-label="Who confirms">
+        <option value="">Any tester</option><option value="Anyone">Anyone can confirm (non-technical)</option>
+        <option value="QA">Needs QA</option><option value="Developer">Needs a developer</option><option value="Tool">Fully automatic</option>
+      </select>
+      <select id="fView" aria-label="View">
+        <option value="full">Full detail (QA / developer)</option><option value="plain">Plain view (PM / client)</option>
       </select>
       <div class="btns">
         <select id="fQa" aria-label="QA status">
@@ -298,6 +329,8 @@ function matches(c){
   if($('#fSec').value && c.section !== $('#fSec').value) return false;
   if(!applies(c, $('#fPlat').value)) return false;
   if($('#fAuto').value && c.auto !== $('#fAuto').value) return false;
+  if($('#fFix').value && c.fix !== $('#fFix').value) return false;
+  if($('#fWho').value && !c.who.startsWith($('#fWho').value)) return false;
   if($('#fSev').value){ const s = c.sev.split('/').map(x => sevKey(x)); if(!s.includes($('#fSev').value)) return false; }
   const f = $('#fQa').value, m = marks[c.id];
   if(f === 'open' && m) return false;
@@ -315,7 +348,7 @@ function stats(){
   const crit = CHECKS.filter(c => c.sev.includes('C')).length;
   $('#stats').innerHTML = [
     [n,'checks in total'],[by('A'),'fully automatic'],[by('P'),'auto + person confirms'],
-    [by('M'),'manual only'],[crit,'critical if failed']
+    [by('M'),'manual only'],[CHECKS.filter(c => c.who === 'Anyone').length,'anyone can confirm'],[crit,'critical if failed']
   ].map(([b,s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
 }
 
@@ -329,19 +362,23 @@ function render(){
     shown += rows.length;
     let lastSub = null, body = '';
     for(const c of rows){
-      if(c.sub && c.sub !== lastSub){ body += `<tr><td class="sub" colspan="7">${c.sub}</td></tr>`; }
+      if(c.sub && c.sub !== lastSub){ body += `<tr><td class="sub" colspan="10">${c.sub}</td></tr>`; }
       lastSub = c.sub;
       const m = marks[c.id] || '';
       body += `<tr class="${m ? 'st-'+m : ''}" data-id="${c.id}">
-        <td class="id">${c.id}</td><td>${c.check}</td><td>${c.rule}</td>
-        <td><span class="pill auto-${c.auto}">${AUTO_NAME[c.auto]||c.auto}</span></td>
-        <td>${sevPills(c.sev)}</td><td class="app">${c.applies}</td>
+        <td class="id">${c.id}</td><td class="chk"><strong>${c.plain || c.check}</strong>${c.plain ? `<div class="tech">${c.check}</div>` : ''}</td>
+        <td class="tcol">${c.rule}${c.wcag ? ` <span class="pill wcag">WCAG ${c.wcag}</span>` : ''}</td>
+        <td class="tcol"><span class="pill auto-${c.auto}">${AUTO_NAME[c.auto]||c.auto}</span></td>
+        <td>${sevPills(c.sev)}</td><td class="fix">${c.fix}</td>
+        <td>${c.effort !== '—' ? `<span class="pill eff-${c.effort}">${c.effort}</span>` : '—'}</td>
+        <td>${c.who === 'Tool' ? '<span class="app">Tool</span>' : `<span class="pill who-${c.who.split(' ')[0]}">${c.who}</span>`}</td>
+        <td class="app tcol">${c.applies}</td>
         <td><div class="qa">${['pass','fail','na'].map(v => `<button type="button" data-v="${v}" class="${m===v?'on':''}" aria-pressed="${m===v}">${v==='na'?'N/A':v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</div></td></tr>`;
     }
     const el = document.createElement('section');
     el.className = 'card'; el.id = 's'+sec.num;
     el.innerHTML = `<h2><span>${sec.num}. ${sec.name}</span><small>${rows.length} of ${sec.count}</small></h2>
-      <div class="tw"><table><thead><tr><th>ID</th><th>Check</th><th>How / pass rule</th><th>Auto</th><th>Severity</th><th>Applies</th><th>QA</th></tr></thead><tbody>${body}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>ID</th><th>Check</th><th class="tcol">How / pass rule</th><th class="tcol">Auto</th><th>Severity</th><th>Fix by</th><th>Effort</th><th>Who confirms</th><th class="tcol">Applies</th><th>QA</th></tr></thead><tbody>${body}</tbody></table></div>
       ${sec.notes.trim() ? `<details class="ref"><summary>Notes for this section</summary><div class="notes">${sec.notes}</div></details>` : ''}`;
     list.appendChild(el);
   }
@@ -374,15 +411,17 @@ $('#list').addEventListener('click', e => {
   localStorage.setItem(KEY, JSON.stringify(marks));
   render();
 });
-['#q','#fSec','#fPlat','#fAuto','#fSev','#fQa'].forEach(s => $(s).addEventListener('input', render));
-$('#clear').onclick = () => { ['#q','#fSec','#fPlat','#fAuto','#fSev','#fQa'].forEach(s => $(s).value=''); render(); };
+const FILTERS = ['#q','#fSec','#fPlat','#fAuto','#fSev','#fFix','#fWho','#fQa'];
+FILTERS.forEach(s => $(s).addEventListener('input', render));
+$('#fView').addEventListener('input', () => document.body.classList.toggle('plain', $('#fView').value === 'plain'));
+$('#clear').onclick = () => { FILTERS.forEach(s => $(s).value=''); render(); };
 $('#reset').onclick = () => { if(confirm('Clear every Pass / Fail / N/A mark?')){ marks = {}; localStorage.removeItem(KEY); render(); } };
 $('#csv').onclick = () => {
   const strip = h => h.replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
   const q = v => `"${String(v).replace(/"/g,'""')}"`;
   const secName = n => strip((SECTIONS.find(s => s.num === n)||{}).name || '');
-  const rows = [['ID','Category','Sub-group','Check','How / pass rule','Auto','Severity','Applies','QA status']]
-    .concat(CHECKS.filter(matches).map(c => [c.id, secName(c.section), c.sub, strip(c.check), strip(c.rule), c.auto, c.sev, c.applies, marks[c.id]||'']));
+  const rows = [['ID','Category','Sub-group','Plain headline','Check','How / pass rule','WCAG','Auto','Severity','Fix by','Effort','Who confirms','Applies','QA status']]
+    .concat(CHECKS.filter(matches).map(c => [c.id, secName(c.section), c.sub, strip(c.plain), strip(c.check), strip(c.rule), strip(c.wcag), c.auto, c.sev, c.fix, c.effort, c.who, c.applies, marks[c.id]||'']));
   const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\n')], {type:'text/csv'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'website-check-qa.csv'; a.click();
 };
