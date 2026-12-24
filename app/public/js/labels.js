@@ -130,3 +130,66 @@ export const GLOSSARY = {
   CDN: 'A network that serves the site’s files from near the visitor',
   Lighthouse: 'Google’s page speed and quality test',
 };
+
+/** Score → plain word + tone for the start screens (Good / Needs work / Poor). */
+export function scoreWord(score, light) {
+  const tone = light === 'green' ? 'good' : light === 'amber' ? 'work' : light === 'red' ? 'poor'
+    : typeof score !== 'number' ? null : score >= 80 ? 'good' : score >= 50 ? 'work' : 'poor';
+  if (!tone) return null;
+  return { tone, word: { good: 'Good', work: 'Needs work', poor: 'Poor' }[tone] };
+}
+
+/** Home page helper: what to have ready, per platform (checklist section 15, short version). */
+export const PLATFORM_GUIDES = [
+  { key: 'shopify', name: 'Shopify', ready: [
+    'The store address: the live domain or store-name.myshopify.com.',
+    'Store not launched yet? The store password: Shopify admin → Online Store → Preferences → Password protection.',
+    'Testing a theme that isn’t live? Paste its preview link instead: Online Store → Themes → … → Preview → Share preview.',
+  ] },
+  { key: 'wordpress', name: 'WordPress', ready: [
+    'The site address.',
+    'Staging site with a login box? The username and password, from the hosting panel or the developer.',
+    'Hidden by a coming-soon plugin? Paste the plugin’s bypass link (in the plugin’s settings).',
+  ] },
+  { key: 'magento', name: 'Magento', ready: [
+    'The store address.',
+    'Staging site with a login box? The username and password, from the hosting panel or the developer.',
+  ] },
+  { key: 'wix', name: 'Wix', ready: [
+    'The site address: the custom domain, or the wixsite.com address.',
+    'Password-protected pages? The page password: Editor → Pages → page settings → Permissions → Password holders.',
+  ] },
+  { key: 'squarespace', name: 'Squarespace', ready: [
+    'The site address.',
+    'Password-protected site? The password: Settings → Site availability → Password protected.',
+    'A “Private” site can’t be checked: switch it to “Password protected” while checking.',
+  ] },
+  { key: 'webflow', name: 'Webflow', ready: [
+    'The live site address (check the webflow.io copy separately if you need to).',
+    'Password-protected site? The password: Site settings → password protection.',
+  ] },
+  { key: 'other', name: 'Other', ready: [
+    'The site address. Works for custom builds, headless stores, BigCommerce, Joomla, PrestaShop and more.',
+    'Staging site with a login box? The username and password, from the hosting or the developer.',
+  ] },
+];
+
+/** Error message → friendly suggestions for the "couldn't check" screen. */
+export function errorTips(message) {
+  const m = String(message ?? '');
+  if (/bot|captcha|cloudflare|challenge|firewall|robot|human|forbidden|403/i.test(m)) return [
+    'Ask the site owner or developer to let SiteProof through the bot protection for a short while.',
+    'Check a staging copy of the site instead, if there is one.',
+    'Try again in a few minutes: some protection relaxes after a while.',
+  ];
+  if (/answer|find|check the address|resolve|ENOTFOUND|timed? ?out|timeout|refused|reach/i.test(m)) return [
+    'Check the address is spelled correctly.',
+    'Open the address in your browser to make sure the site is up.',
+    'Try again in a minute.',
+  ];
+  if (/private|internal|local|not allowed|public/i.test(m)) return [
+    'SiteProof only checks sites that are reachable on the public internet.',
+    'For a site on your own computer or office network, ask a developer to put a staging copy online.',
+  ];
+  return ['Try again in a minute.', 'If it keeps happening, send the address and this message to the SiteProof team.'];
+}

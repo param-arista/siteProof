@@ -1,24 +1,69 @@
-// The report screen: header, category scores, PM / QA / Developer views, pages, exports.
+// The report screen: summary card, "Fix these first", score by area, the full checklist
+// (Summary · QA checklist · Developer), browsers & devices, pages checked, exports.
 // Also used in print mode (report.html?id=…&print=1) for the PDF export.
+// Styles live in /css/report.css (loaded on demand below if the page didn't link it).
 import { esc, api, fmtDate, hostOf, pathOf, fileUrl } from './util.js';
-import {
-  STATUS, statusLabel, SEVERITY, sevLabel, EFFORT_ORDER, LIGHT, platformName, ENVIRONMENT,
-  manualSteps, ALWAYS_MANUAL, GLOSSARY,
-} from './labels.js';
+import { platformName, ENVIRONMENT, manualSteps, ALWAYS_MANUAL, GLOSSARY } from './labels.js';
 
-const HIDDEN_BY_DEFAULT = new Set(['not_run', 'na']);
+// ---------- words, icons, ordering ----------
+
+/** Every status in plain words, with an icon shape (never colour alone) and a tone for colour. */
+const ST = {
+  fail: { label: 'Failed', icon: 'x', tone: 'bad', order: 0 },
+  error: { label: "Couldn't test", icon: 'slash', tone: 'blocked', order: 1, hint: 'The check itself crashed: a SiteProof problem, not a problem with the site.' },
+  warn: { label: 'Needs attention', icon: 'alert', tone: 'warn', order: 2 },
+  blocked: { label: "Couldn't test", icon: 'slash', tone: 'blocked', order: 3, hint: 'Bot protection, a captcha, a login or a missing page stopped the check.' },
+  manual: { label: 'Check by hand', icon: 'eye', tone: 'manual', order: 4, hint: 'A person needs to look at this.' },
+  info: { label: 'For information', icon: 'info', tone: 'info', order: 5, hint: 'Recorded for reference; no pass or fail.' },
+  pass: { label: 'Passed', icon: 'check', tone: 'good', order: 6 },
+  platform_managed: { label: 'Platform handles this', icon: 'shield', tone: 'platform', order: 7, hint: 'The hosting platform controls this; the site owner can’t change it.' },
+  na: { label: "Doesn't apply", icon: 'minus', tone: 'grey', order: 8 },
+  not_run: { label: 'Not checked', icon: 'dots', tone: 'grey', order: 9, hint: 'Not in this release yet, or needs a server key that isn’t set.' },
+};
+const stInfo = (s) => ST[s] ?? { label: String(s ?? ''), icon: 'info', tone: 'grey', order: 9 };
+
+const SEV = {
+  C: { label: 'Critical', order: 0 },
+  H: { label: 'High priority', order: 1 },
+  M: { label: 'Medium', order: 2 },
+  L: { label: 'Low', order: 3 },
+  I: { label: 'For information', order: 4 },
+};
+const EFFORT = { Quick: { label: 'Quick fix', order: 0 }, Medium: { label: 'Medium job', order: 1 }, Big: { label: 'Big job', order: 2 } };
+
+/** Friendly area names and why each matters, by checklist section number. */
+const AREA = {
+  0: { name: 'About the site', why: 'What SiteProof found out about the site before checking it.' },
+  1: { name: 'Site availability', why: 'Whether visitors and Google can reach every page.' },
+  2: { name: 'Security', why: 'Keeps visitors’ data safe and protects their trust.' },
+  3: { name: 'SEO (Google)', why: 'Affects how the site shows up in Google search results.' },
+  4: { name: 'Speed', why: 'Slow pages lose visitors and sales, and rank lower in Google.' },
+  5: { name: 'Accessibility', why: 'Some visitors can’t use the site, and it is a legal risk in many countries.' },
+  6: { name: 'Content & forms', why: 'Visitors hit broken links, mistakes or forms that don’t work.' },
+  7: { name: 'Mobile & browsers', why: 'Visitors on phones, tablets or other browsers see problems.' },
+  8: { name: 'Tracking & privacy', why: 'Affects analytics accuracy and privacy rules (cookies, consent).' },
+  9: { name: 'Online store', why: 'Affects whether people can find, choose and buy products.' },
+  10: { name: 'Platform extras', why: 'Platform-specific setup that affects the whole site.' },
+};
+
 const VIEWS = [
-  { key: 'pm', label: 'PM view', hint: 'Summary in plain words' },
-  { key: 'qa', label: 'QA view', hint: 'Every check with evidence' },
-  { key: 'dev', label: 'Developer view', hint: 'Adds rules, selectors and raw data' },
+  { key: 'pm', label: 'Summary' },
+  { key: 'qa', label: 'QA checklist' },
+  { key: 'dev', label: 'Developer' },
 ];
+const SKIPPED = new Set(['not_run', 'na']);
+const TOP_VISIBLE = 5;
 
-const sevOrder = (r) => SEVERITY[r.severity]?.order ?? 9;
-const effOrder = (r) => EFFORT_ORDER[r.meta?.effort] ?? 3;
-const statusOrder = (r) => STATUS[r.status]?.order ?? 9;
+const sevOrder = (r) => SEV[r.severity]?.order ?? 9;
+const effOrder = (r) => EFFORT[r.meta?.effort]?.order ?? 3;
+const statusOrder = (r) => stInfo(r.status).order;
 const shortSection = (name) => String(name ?? '').replace(/\s*\(.*\)\s*$/, '');
-const headline = (r) => r.meta?.plain || r.meta?.check || r.id;
+const plainHead = (r) => r.meta?.plain || r.meta?.check || r.id;
 const isProblem = (r) => r.status === 'fail' || r.status === 'warn';
+const isUrgent = (r) => isProblem(r) && (r.severity === 'C' || r.severity === 'H');
+const secKey = (r) => String(r.meta?.section ?? '?');
+const areaName = (sec, fallback) => AREA[sec]?.name ?? (shortSection(fallback) || 'Other');
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Rank problems: severity, then effort (quick wins first), then fail before warn. */
 export function rankIssues(results) {
@@ -29,204 +74,350 @@ export function rankIssues(results) {
 const GLOSS_RE = new RegExp(`\\b(${Object.keys(GLOSSARY).join('|')})\\b`, 'g');
 /** Escape text and add hover explanations to technical words. */
 function gloss(text) {
-  return esc(text).replace(GLOSS_RE, (m) => `<abbr title="${esc(GLOSSARY[m])}" tabindex="0">${m}</abbr>`);
+  return esc(text).replace(GLOSS_RE, (m) => `<abbr title="${esc(GLOSSARY[m])}">${m}</abbr>`);
 }
 
-const pill = (cls, label, title) => `<span class="pill ${cls}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</span>`;
-const statusPill = (s) => pill(`st-${esc(s)}`, statusLabel(s), STATUS[s]?.hint);
-const sevPill = (s) => pill(`sev-${esc(s)}`, sevLabel(s));
-const effPill = (e) => (e && e !== '—' ? pill(`eff-${esc(e)}`, e) : '');
+const ICON = {
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+  alert: '<path d="M8 2.2l6.2 11.3H1.8z"/><path d="M8 6.8v3.2M8 12.1v.01"/>',
+  eye: '<path d="M1.4 8S3.9 3.6 8 3.6 14.6 8 14.6 8 12.1 12.4 8 12.4 1.4 8 1.4 8z"/><circle cx="8" cy="8" r="2"/>',
+  slash: '<circle cx="8" cy="8" r="6"/><path d="M3.8 12.2l8.4-8.4"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.4v3.6M8 5v.01"/>',
+  shield: '<path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4-2.8-1.2-5-3.4-5-6.4v-4z"/><path d="M5.8 8l1.6 1.6 2.8-3"/>',
+  minus: '<circle cx="8" cy="8" r="6"/><path d="M5.4 8h5.2"/>',
+  dots: '<path d="M4 8h.01M8 8h.01M12 8h.01"/>',
+  chevron: '<path d="M6 3.5L10.5 8 6 12.5"/>',
+  download: '<path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10"/>',
+  refresh: '<path d="M13 5.5A5.5 5.5 0 103.6 11"/><path d="M13 2.5v3h-3"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/>',
+  arrow: '<path d="M3 8h10M9 4l4 4-4 4"/>',
+  phone: '<rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7.5 12.5h1"/>',
+  tablet: '<rect x="2.5" y="2" width="11" height="12" rx="1.5"/><path d="M7.5 12h1"/>',
+  desktop: '<rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M6 14h4M8 11v3"/>',
+  zoom: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3M5 7h4M7 5v4"/>',
+};
+const icon = (name, cls = '') => `<svg class="rp-ic${cls ? ` ${cls}` : ''}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON[name] ?? ''}</svg>`;
 
-function lightBadge(light, big = false) {
-  if (!light) return `<span class="light light-none${big ? ' big' : ''}"><i aria-hidden="true"></i>No score yet</span>`;
-  return `<span class="light light-${esc(light)}${big ? ' big' : ''}"><i aria-hidden="true"></i>${esc(LIGHT[light].label)}: ${esc(LIGHT[light].text)}</span>`;
+/** Status badge: icon + plain words, coloured by tone. */
+function stBadge(status, extra = '') {
+  const s = stInfo(status);
+  return `<span class="rp-st rp-t-${s.tone}${extra ? ` ${extra}` : ''}"${s.hint ? ` title="${esc(s.hint)}"` : ''}>${icon(s.icon)}<span>${esc(s.label)}</span></span>`;
+}
+const chip = (text, cls = '') => (text ? `<span class="rp-chip${cls ? ` ${cls}` : ''}">${esc(text)}</span>` : '');
+const sevChip = (sev) => (SEV[sev] ? chip(SEV[sev].label, `rp-sev rp-sev-${esc(sev)}`) : '');
+const whoChip = (who) => (who && who !== '—' ? `<span class="rp-chip rp-who"><span class="rp-chip-k">Fix by</span> ${esc(who)}</span>` : '');
+const effortChip = (e) => (EFFORT[e] ? chip(EFFORT[e].label, `rp-eff rp-eff-${esc(e)}`) : '');
+
+// ---------- small pieces ----------
+
+const screenshotsOf = (r) => (r.evidence ?? []).filter((e) => e.screenshot);
+
+function thumbButton(scanId, name, caption, alt, cls = 'rp-shot', thumbName) {
+  const src = fileUrl(scanId, name);
+  const tsrc = thumbName ? fileUrl(scanId, thumbName) : src;
+  return `<button type="button" class="${cls}" data-lightbox="${esc(src)}" data-caption="${esc(caption)}">
+    <img src="${esc(tsrc)}" alt="${esc(alt)}" loading="lazy" decoding="async"><span class="rp-zoom" aria-hidden="true">${icon('zoom')}</span><span class="sr-only">Open larger</span></button>`;
 }
 
-// ---------- pieces ----------
-
-function headerHtml(rec, print) {
-  const d = rec.detection ?? {};
-  const s = rec.summary ?? {};
-  const bits = [
-    platformName(d.platform) + (d.version ? ` ${d.version}` : ''),
-    d.theme ? `Theme: ${d.theme}` : '',
-    ENVIRONMENT[d.environment] ?? '',
-    d.isStore ? 'Online store' : '',
-  ].filter(Boolean);
-  const fails = s.failedBySeverity ?? {};
-  const sevCounts = ['C', 'H', 'M', 'L'].map((k) => `<li><b>${fails[k] ?? 0}</b> ${esc(sevLabel(k).toLowerCase())}</li>`).join('');
-  const exportsHtml = print ? '' : `
-    <div class="exports" role="group" aria-label="Download the report">
-      <a class="btn" href="/api/scans/${esc(rec.id)}/report.pdf" download>PDF <span class="sr-only">report</span></a>
-      <a class="btn" href="/api/scans/${esc(rec.id)}/export.csv" download>CSV <span class="sr-only">(Excel / Jira)</span></a>
-      <a class="btn" href="/api/scans/${esc(rec.id)}/export.json" download>JSON</a>
-      <button type="button" class="btn" data-action="rescan">Scan again</button>
-    </div>`;
-  return `
-  <section class="card report-head" aria-labelledby="report-title">
-    <div class="rh-main">
-      <p class="eyebrow">QA report</p>
-      <h1 id="report-title" tabindex="-1">${esc(hostOf(rec.url))}</h1>
-      <p class="rh-url"><a href="${esc(rec.url)}" target="_blank" rel="noopener noreferrer">${esc(rec.url)}<span class="sr-only"> (opens in a new tab)</span></a></p>
-      <p class="rh-meta">${bits.map(esc).join(' · ')}</p>
-      <p class="rh-date">Checked ${esc(fmtDate(rec.finishedAt || rec.createdAt))} · ${rec.pages?.length ?? 0} page${rec.pages?.length === 1 ? '' : 's'}</p>
-      ${exportsHtml}
-    </div>
-    <div class="rh-score">
-      <div class="score-num" aria-label="Overall score ${s.score ?? 'not available'} out of 100">${s.score ?? '—'}<small>/100</small></div>
-      ${lightBadge(s.light, true)}
-      <p class="sr-heading">Problems found</p>
-      <ul class="sev-counts">${sevCounts}</ul>
-    </div>
-    ${rec.notes?.length ? `<div class="notes-box"><h2 class="h-small">Notes about this scan</h2><ul>${rec.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}
-  </section>`;
-}
-
-function categoriesHtml(rec) {
-  const cats = rec.summary?.categories ?? [];
-  if (!cats.length) return '';
-  const cards = cats.map((c) => {
-    const n = c.counts ?? {};
-    const score = c.score;
-    const tone = score === null ? 'none' : score >= 90 ? 'green' : score >= 70 ? 'amber' : 'red';
-    const parts = [
-      n.fail ? `${n.fail} fail` : '', n.warn ? `${n.warn} warning${n.warn > 1 ? 's' : ''}` : '',
-      n.pass ? `${n.pass} pass` : '', n.manual ? `${n.manual} by hand` : '',
-    ].filter(Boolean).join(' · ');
-    return `<li class="cat tone-${tone}">
-      <span class="cat-name">${esc(shortSection(c.name))}</span>
-      <span class="cat-score">${score === null ? '—' : score}<small>${score === null ? ' not scored' : '/100'}</small></span>
-      <span class="bar" aria-hidden="true"><i style="width:${score ?? 0}%"></i></span>
-      <span class="cat-counts">${esc(parts || 'Nothing scored')}</span>
-    </li>`;
-  }).join('');
-  return `<section aria-labelledby="cats-h" class="cats-wrap"><h2 id="cats-h" class="h-section">Score by area</h2><ul class="cats">${cards}</ul></section>`;
-}
-
-function countTable(title, obj, order) {
-  const rows = Object.entries(obj ?? {}).filter(([k]) => k && k !== '—')
-    .sort((a, b) => (order ? (order[a[0]] ?? 9) - (order[b[0]] ?? 9) : b[1] - a[1]));
-  if (!rows.length) return `<div class="count-box"><h3>${esc(title)}</h3><p class="muted">Nothing to fix.</p></div>`;
-  const max = Math.max(...rows.map((r) => r[1]));
-  return `<div class="count-box"><h3>${esc(title)}</h3><ul class="count-list">${rows.map(([k, v]) => `
-    <li><span class="cl-k">${esc(k)}</span><span class="cl-bar" aria-hidden="true"><i style="width:${Math.round((v / max) * 100)}%"></i></span><b>${v}</b></li>`).join('')}</ul></div>`;
-}
-
-function pmHtml(rec) {
-  const results = rec.results ?? [];
-  const top = rankIssues(results).slice(0, 10);
-  const c = rec.summary?.counts ?? {};
-  const toFix = (c.fail ?? 0) + (c.warn ?? 0);
-  const glance = [
-    ['need fixing', toFix, 'bad'], ['passed', c.pass ?? 0, 'good'], ['to check by hand', c.manual ?? 0, ''],
-    ["couldn't test", c.blocked ?? 0, ''],
-  ].map(([k, v, cls]) => `<li class="${cls}"><b>${v}</b> ${esc(k)}</li>`).join('');
-  const topHtml = top.length ? `<ol class="top-issues">${top.map((r) => `
-      <li>
-        <div class="ti-head">${statusPill(r.status)} <span class="ti-h">${esc(headline(r))}</span></div>
-        <p class="ti-msg">${esc(r.message)}</p>
-        <p class="ti-meta">${sevPill(r.severity)} <span>Fix by: <b>${esc(r.meta?.fixBy ?? '—')}</b></span> ${effPill(r.meta?.effort)}</p>
-      </li>`).join('')}</ol>`
-    : '<p class="empty-note">No problems found by the automatic checks. Do the manual checks in the QA view.</p>';
-  return `
-  <div class="pm">
-    <section class="card pad" aria-labelledby="glance-h">
-      <h2 id="glance-h" class="h-section">At a glance</h2>
-      <ul class="glance">${glance}</ul>
-      <p class="changes muted" data-slot="changes">Looking for an earlier scan of this site…</p>
-    </section>
-    <section class="card pad" aria-labelledby="top-h">
-      <h2 id="top-h" class="h-section">Top ${top.length || ''} issues to fix</h2>
-      <p class="muted">Most serious first; quick fixes before big ones.</p>
-      ${topHtml}
-    </section>
-    <section class="card pad" aria-labelledby="who-h">
-      <h2 id="who-h" class="h-section">Who fixes what</h2>
-      <div class="count-grid">
-        ${countTable('By who fixes it', rec.summary?.byFixBy)}
-        ${countTable('By size of the fix', rec.summary?.byEffort, EFFORT_ORDER)}
-      </div>
-    </section>
-  </div>`;
-}
-
-function shotsHtml(r, scanId, print) {
-  const shots = (r.evidence ?? []).filter((e) => e.screenshot);
+function shotsHtml(r, scanId, print, limit = 6) {
+  const shots = screenshotsOf(r);
   if (!shots.length) return '';
-  return `<div class="shots">${shots.map((e) => {
-    const src = fileUrl(scanId, e.screenshot);
-    const cap = e.detail || headline(r);
-    const img = `<img src="${esc(src)}" alt="Screenshot: ${esc(cap)}" loading="${print ? 'eager' : 'lazy'}">`;
-    return print ? `<figure>${img}<figcaption>${esc(cap)}</figcaption></figure>`
-      : `<button type="button" class="shot" data-lightbox="${esc(src)}" data-caption="${esc(cap)}">${img}<span class="sr-only">Open larger</span></button>`;
-  }).join('')}</div>`;
+  const shown = shots.slice(0, limit);
+  const more = shots.length - shown.length;
+  const items = shown.map((e) => {
+    const cap = e.detail || plainHead(r);
+    if (print) return `<figure><img src="${esc(fileUrl(scanId, e.screenshot))}" alt="" loading="eager"><figcaption>${esc(cap)}</figcaption></figure>`;
+    return thumbButton(scanId, e.screenshot, cap, `Screenshot: ${cap}`);
+  }).join('');
+  return `<div class="rp-block"><h4 class="rp-k">Screenshots</h4><div class="rp-shots">${items}</div>
+    ${more > 0 ? `<p class="rp-muted rp-small">${plural(more, 'more screenshot')} in ${r.id === 'RES-07' ? 'Browsers &amp; devices below' : 'the JSON export'}.</p>` : ''}</div>`;
 }
 
 function stepsHtml(r) {
   const m = manualSteps(r);
   if (!m) return '';
-  return `<div class="steps"><p class="steps-h">How to check by hand <span class="muted">(${esc(m.who)})</span></p><ol>${m.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></div>`;
+  return `<div class="rp-steps"><p class="rp-steps-h">How to check by hand <span class="rp-muted">· ${esc(m.who)}</span></p>
+    <ol>${m.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></div>`;
 }
 
-function techHtml(r, mode) {
-  const ev = r.evidence ?? [];
+function pagesAffectedHtml(r, mode) {
+  const urls = [...new Set((r.evidence ?? []).map((e) => e.url).filter(Boolean))];
+  if (!urls.length) return '';
+  const shown = urls.slice(0, 8);
+  return `<div class="rp-block"><h4 class="rp-k">${urls.length === 1 ? 'Page' : `Pages affected (${urls.length})`}</h4>
+    <ul class="rp-pages-list">${shown.map((u) => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(mode === 'dev' ? u : pathOf(u))}<span class="sr-only"> (opens in a new tab)</span></a></li>`).join('')}</ul>
+    ${urls.length > shown.length ? `<p class="rp-muted rp-small">and ${urls.length - shown.length} more.</p>` : ''}</div>`;
+}
+
+function findingsHtml(r, limit = 8) {
+  const ev = (r.evidence ?? []).filter((e) => e.detail);
+  if (!ev.length) return '';
+  const shown = ev.slice(0, limit);
+  return `<div class="rp-block"><h4 class="rp-k">What we found</h4>
+    <ul class="rp-findings">${shown.map((e) => `<li>${gloss(e.detail)}${e.url ? ` <span class="rp-muted">· ${esc(pathOf(e.url))}</span>` : ''}</li>`).join('')}</ul>
+    ${ev.length > shown.length ? `<p class="rp-muted rp-small">${plural(ev.length - shown.length, 'more finding')} in the technical details and the CSV export.</p>` : ''}</div>`;
+}
+
+function techInner(r) {
   const m = r.meta ?? {};
-  const evList = ev.length ? `<ul class="ev">${ev.map((e) => `<li>
-      <span>${gloss(e.detail)}</span>
-      ${e.url ? (mode === 'dev'
-        ? `<br><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" class="url">${esc(e.url)}</a>`
-        : `<br><span class="muted">Page: ${esc(pathOf(e.url))}</span>`) : ''}
-      ${mode === 'dev' && e.selector ? `<br><span class="k">Selector</span> <code>${esc(e.selector)}</code>` : ''}
-      ${mode === 'dev' && e.snippet ? `<pre><code>${esc(e.snippet)}</code></pre>` : ''}
-      ${mode === 'dev' && e.screenshot ? `<br><span class="k">File</span> <code>${esc(e.screenshot)}</code>` : ''}
-    </li>`).join('')}</ul>` : '';
-  if (mode !== 'dev') {
-    if (!ev.length && !m.check) return '';
-    return `<details class="tech"><summary>Details</summary><div class="tech-body">
-      <p><span class="k">Check</span> ${esc(m.check)}</p>${evList}</div></details>`;
-  }
+  const ev = r.evidence ?? [];
   const rows = [
     ['Check ID', `<code>${esc(r.id)}</code>`],
     ['Check', esc(m.check)],
-    ['Rule', gloss(m.rule)],
+    m.rule ? ['Rule', gloss(m.rule)] : null,
     m.wcag ? ['WCAG', gloss(m.wcag)] : null,
-    ['Automation', esc({ A: 'Fully automatic', P: 'Automatic flag, a person confirms', M: 'Manual' }[m.auto] ?? m.auto)],
-    ['Applies to', esc((m.applies ?? []).join(', '))],
+    ['Automation', esc({ A: 'Fully automatic', P: 'Automatic flag, a person confirms', M: 'Manual' }[m.auto] ?? m.auto ?? '—')],
+    m.applies?.length ? ['Applies to', esc(m.applies.join(', '))] : null,
     ['Status code', `<code>${esc(r.status)}</code>`],
   ].filter(Boolean);
-  return `<details class="tech"><summary>Technical details</summary><div class="tech-body">
-    <dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>
-    ${evList}
-    ${r.data ? `<p class="k">Data</p><pre><code>${esc(JSON.stringify(r.data, null, 2))}</code></pre>` : ''}
-  </div></details>`;
+  const evList = ev.length ? `<h5 class="rp-k">Evidence (${ev.length})</h5><ol class="rp-ev">${ev.map((e) => `<li>
+      <span>${gloss(e.detail)}</span>
+      ${e.url ? `<br><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" class="rp-url-break">${esc(e.url)}<span class="sr-only"> (opens in a new tab)</span></a>` : ''}
+      ${e.selector ? `<br><span class="rp-k">Selector</span> <code>${esc(e.selector)}</code>` : ''}
+      ${e.snippet ? `<pre tabindex="0"><code>${esc(e.snippet)}</code></pre>` : ''}
+      ${e.screenshot ? `<br><span class="rp-k">File</span> <code>${esc(e.screenshot)}</code>` : ''}
+    </li>`).join('')}</ol>` : '';
+  const data = r.data ? `<details class="rp-raw"><summary>Raw data (JSON)</summary><pre tabindex="0"><code>${esc(JSON.stringify(r.data, null, 2))}</code></pre></details>` : '';
+  return `<dl class="rp-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>${evList}${data}`;
 }
 
-function resultHtml(r, mode, scanId, print) {
+function techHtml(r, mode) {
+  if (mode === 'dev') return `<div class="rp-tech rp-tech-open"><h4 class="rp-tech-h">Technical details</h4>${techInner(r)}</div>`;
+  return `<details class="rp-tech"><summary>${icon('chevron', 'rp-chev')}Technical details <span class="rp-muted">(for developers)</span></summary><div class="rp-tech-body">${techInner(r)}</div></details>`;
+}
+
+function metaLine(r) {
   const m = r.meta ?? {};
-  return `<article class="res rs-${esc(r.status)}" id="r-${esc(r.id)}">
-    <div class="res-top">${statusPill(r.status)}<h4 class="res-h">${esc(headline(r))}</h4>${mode === 'dev' ? `<code class="rid">${esc(r.id)}</code>` : ''}</div>
-    <p class="res-msg">${gloss(r.message)}</p>
-    ${shotsHtml(r, scanId, print)}
-    <p class="res-meta">${sevPill(r.severity)}
-      <span>Fix by: <b>${esc(m.fixBy ?? '—')}</b></span>
-      ${m.effort && m.effort !== '—' ? `<span>Effort: ${effPill(m.effort)}</span>` : ''}
-      <span>Who confirms: <b>${esc(m.whoConfirms ?? '—')}</b></span>
-    </p>
+  return `<p class="rp-chips">${sevChip(r.severity)}${whoChip(m.fixBy)}${effortChip(m.effort)}${m.whoConfirms && m.whoConfirms !== '—' ? `<span class="rp-chip"><span class="rp-chip-k">Confirmed by</span> ${esc(m.whoConfirms)}</span>` : ''}</p>`;
+}
+
+/** The expanded body of an issue card or a result row. */
+function detailBody(r, mode, scanId, { withMessage = true, withGoal = true } = {}) {
+  const goal = withGoal && isProblem(r) && r.meta?.plain ? `<p class="rp-goal"><span class="rp-k">What good looks like</span> ${esc(r.meta.plain)}</p>` : '';
+  return `${withMessage ? `<p class="rp-msg">${gloss(r.message)}</p>` : ''}
+    ${goal}
+    ${metaLine(r)}
+    ${findingsHtml(r)}
+    ${pagesAffectedHtml(r, mode)}
+    ${shotsHtml(r, scanId, false)}
     ${stepsHtml(r)}
-    ${techHtml(r, print ? 'qa' : mode)}
-  </article>`;
+    ${techHtml(r, mode)}`;
+}
+
+/** Print version of an expanded result (no disclosures, nothing interactive). */
+function printBody(r, scanId) {
+  const goal = isProblem(r) && r.meta?.plain ? `<p class="rp-goal"><span class="rp-k">What good looks like</span> ${esc(r.meta.plain)}</p>` : '';
+  return `${goal}${metaLine(r)}${findingsHtml(r, 5)}${shotsHtml(r, scanId, true, 3)}${stepsHtml(r)}`;
+}
+
+// ---------- summary card ----------
+
+function verdictOf(score) {
+  if (score === null || score === undefined) return { word: 'Not scored yet', tone: 'grey', icon: 'dots' };
+  if (score >= 90) return { word: 'Good', tone: 'good', icon: 'check' };
+  if (score >= 70) return { word: 'Needs work', tone: 'warn', icon: 'alert' };
+  return { word: 'Poor', tone: 'bad', icon: 'x' };
+}
+
+function ringHtml(score, tone) {
+  const r = 52;
+  const c = +(2 * Math.PI * r).toFixed(2);
+  const pct = score === null || score === undefined ? 0 : Math.max(0, Math.min(100, score)) / 100;
+  return `<svg class="rp-ring rp-ring-${tone}" viewBox="0 0 120 120" role="img" aria-label="Overall score: ${score ?? 'not available'} out of 100">
+    <circle cx="60" cy="60" r="${r}" class="rp-ring-bg"/>
+    <circle cx="60" cy="60" r="${r}" class="rp-ring-fg" stroke-dasharray="${c}" stroke-dashoffset="${(c * (1 - pct)).toFixed(2)}" transform="rotate(-90 60 60)"/>
+    <text x="60" y="62" class="rp-ring-num" text-anchor="middle">${score ?? '—'}</text>
+    <text x="60" y="82" class="rp-ring-of" text-anchor="middle">out of 100</text>
+  </svg>`;
+}
+
+function summarySentence(results) {
+  const problems = results.filter(isProblem);
+  const urgent = problems.filter(isUrgent).length;
+  const manual = results.filter((r) => r.status === 'manual').length;
+  let main;
+  if (!problems.length) main = 'The automatic checks found <b>nothing to fix</b>.';
+  else main = `We found <b>${plural(problems.length, 'thing')} to fix</b>${urgent ? `: <b class="rp-urgent">${urgent} urgent</b>` : ', none of them urgent'}.`;
+  const tail = manual ? ` ${plural(manual, 'more item')} to check by hand.` : '';
+  return `${main}${tail}`;
+}
+
+function summaryCardHtml(rec, print) {
+  const d = rec.detection ?? {};
+  const s = rec.summary ?? {};
+  const results = rec.results ?? [];
+  const host = hostOf(rec.url);
+  const initial = (host.replace(/^www\./i, '')[0] ?? '?').toUpperCase();
+  const v = verdictOf(s.score);
+  const badges = [
+    d.platform ? `<li class="rp-badge rp-badge-platform">${esc(platformName(d.platform) + (d.version ? ` ${d.version}` : ''))}</li>` : '',
+    d.theme ? `<li class="rp-badge"><span class="rp-chip-k">Theme</span> ${esc(d.theme)}</li>` : '',
+    ENVIRONMENT[d.environment] ? `<li class="rp-badge">${esc(ENVIRONMENT[d.environment])}</li>` : '',
+    d.isStore ? '<li class="rp-badge">Online store</li>' : '',
+  ].filter(Boolean).join('');
+  const pages = rec.pages?.length ?? 0;
+  const actions = print ? '' : `
+    <div class="rp-actions" role="group" aria-label="Download or re-run">
+      <a class="rp-btn rp-btn-primary" href="/api/scans/${esc(rec.id)}/report.pdf" download>${icon('download')}Download PDF</a>
+      <a class="rp-btn" href="/api/scans/${esc(rec.id)}/export.csv" download>${icon('download')}CSV <span class="sr-only">for Excel or Jira</span></a>
+      <a class="rp-btn" href="/api/scans/${esc(rec.id)}/export.json" download>${icon('download')}JSON</a>
+      <button type="button" class="rp-btn" data-action="rescan">${icon('refresh')}Scan again</button>
+    </div>`;
+  const notes = rec.notes?.length ? `<details class="rp-notes"${print ? ' open' : ''}><summary>${icon('chevron', 'rp-chev')}${plural(rec.notes.length, 'note')} about this scan</summary>
+      <ul>${rec.notes.map((n) => `<li>${gloss(n)}</li>`).join('')}</ul></details>` : '';
+  return `
+  <section class="rp-card rp-hero" aria-labelledby="report-title">
+    <div class="rp-hero-main">
+      <div class="rp-site">
+        <span class="rp-avatar" aria-hidden="true">${esc(initial)}</span>
+        <div class="rp-site-txt">
+          <p class="rp-eyebrow">Website check report</p>
+          <h1 id="report-title" tabindex="-1">${esc(host)}</h1>
+          <p class="rp-site-url"><a href="${esc(rec.url)}" target="_blank" rel="noopener noreferrer">${esc(rec.url)}<span class="sr-only"> (opens in a new tab)</span></a></p>
+        </div>
+      </div>
+      ${badges ? `<ul class="rp-badges" aria-label="About the site">${badges}</ul>` : ''}
+      <p class="rp-date">Checked ${esc(fmtDate(rec.finishedAt || rec.createdAt))} · ${plural(pages, 'page')}</p>
+      <p class="rp-sentence">${summarySentence(results)}</p>
+      <p class="rp-changes" data-slot="changes" aria-live="polite"></p>
+      ${actions}
+    </div>
+    <div class="rp-hero-score">
+      ${ringHtml(s.score, v.tone)}
+      <p class="rp-verdict rp-t-${v.tone}">${icon(v.icon)}<span>${esc(v.word)}</span></p>
+      <p class="rp-scale rp-muted">90+ good · 70–89 needs work · under 70 poor</p>
+    </div>
+    ${notes}
+  </section>`;
+}
+
+// ---------- "Fix these first" ----------
+
+function fixSummaryInner(r, i, scanId) {
+  const shot = screenshotsOf(r)[0];
+  const why = AREA[secKey(r)]?.why;
+  return `<span class="rp-fix-num" aria-hidden="true">${i + 1}</span>
+    <span class="rp-fix-main">
+      <span class="rp-fix-top">${stBadge(r.status)}${sevChip(r.severity)}<span class="rp-fix-area">${esc(areaName(secKey(r), r.meta?.sectionName))}</span></span>
+      <span class="rp-fix-h">${esc(r.message)}</span>
+      ${why ? `<span class="rp-fix-why">${esc(why)}</span>` : ''}
+      <span class="rp-chips">${whoChip(r.meta?.fixBy)}${effortChip(r.meta?.effort)}</span>
+    </span>
+    ${shot ? `<img class="rp-fix-thumb" src="${esc(fileUrl(scanId, shot.screenshot))}" alt="" loading="lazy" decoding="async">` : ''}`;
+}
+
+function fixFirstHtml(rec, print) {
+  const all = rankIssues(rec.results ?? []);
+  const idx = new Map((rec.results ?? []).map((r, i) => [r, i]));
+  if (!all.length) {
+    return `<section class="rp-card rp-pad" aria-labelledby="fix-h"><h2 id="fix-h" class="rp-h2">Fix these first</h2>
+      <p class="rp-empty">${icon('check')} Nothing to fix from the automatic checks. Do the hand checks in the QA checklist.</p></section>`;
+  }
+  if (print) {
+    const top = all.slice(0, 6);
+    return `<section class="rp-card rp-pad rp-fixfirst" aria-labelledby="fix-h">
+      <h2 id="fix-h" class="rp-h2">Fix these first <span class="rp-h2-sub">${top.length < all.length ? `top ${top.length} of ${all.length}` : plural(all.length, 'issue')} · most serious first, quick fixes before big ones</span></h2>
+      <ol class="rp-fix-list rp-fix-print">${top.map((r, i) => `<li class="rp-fix rp-sevbar-${esc(r.severity)}"><div class="rp-fix-sum">${fixSummaryInner(r, i, rec.id)}</div></li>`).join('')}</ol>
+    </section>`;
+  }
+  const card = (r, i) => `<li class="rp-fix rp-sevbar-${esc(r.severity)}">
+      <details data-ri="${idx.get(r)}" data-kind="fix">
+        <summary class="rp-fix-sum">${fixSummaryInner(r, i, rec.id)}<span class="rp-fix-open" aria-hidden="true">${icon('chevron', 'rp-chev')}</span></summary>
+        <div class="rp-fix-body" data-slot="body"></div>
+      </details>
+    </li>`;
+  const first = all.slice(0, TOP_VISIBLE);
+  const rest = all.slice(TOP_VISIBLE);
+  return `<section class="rp-card rp-pad rp-fixfirst" aria-labelledby="fix-h">
+    <h2 id="fix-h" class="rp-h2">Fix these first</h2>
+    <p class="rp-muted rp-lead">Most serious first; quick fixes before big ones. Open a card for the details and screenshots.</p>
+    <ol class="rp-fix-list">${first.map(card).join('')}</ol>
+    ${rest.length ? `<ol class="rp-fix-list" id="fix-more" start="${TOP_VISIBLE + 1}" hidden>${rest.map((r, i) => card(r, i + TOP_VISIBLE)).join('')}</ol>
+      <button type="button" class="rp-btn rp-btn-ghost rp-more" data-action="more-issues" aria-expanded="false" aria-controls="fix-more">Show ${plural(rest.length, 'more issue')}</button>` : ''}
+  </section>`;
+}
+
+// ---------- score by area ----------
+
+function areaGroups(results) {
+  const map = new Map();
+  for (const r of results) {
+    const k = secKey(r);
+    if (!map.has(k)) map.set(k, { key: k, name: areaName(k, r.meta?.sectionName), items: [] });
+    map.get(k).items.push(r);
+  }
+  return [...map.values()].sort((a, b) => Number(a.key) - Number(b.key));
+}
+
+function areaCounts(items) {
+  const c = { pass: 0, check: 0, fail: 0, skipped: 0, other: 0 };
+  for (const r of items) {
+    if (r.status === 'pass') c.pass++;
+    else if (r.status === 'fail') c.fail++;
+    else if (r.status === 'warn' || r.status === 'manual') c.check++;
+    else if (SKIPPED.has(r.status)) c.skipped++;
+    else c.other++;
+  }
+  return c;
+}
+
+function areasHtml(rec, print) {
+  const scores = new Map((rec.summary?.categories ?? []).map((c) => [String(c.section), c.score]));
+  const groups = areaGroups(rec.results ?? []).filter((g) => g.key !== '0');
+  const active = groups.filter((g) => g.items.some((r) => !SKIPPED.has(r.status)));
+  const idle = groups.filter((g) => !active.includes(g));
+  if (!active.length) return '';
+  const cards = active.map((g) => {
+    const score = scores.get(g.key) ?? null;
+    const v = verdictOf(score);
+    const c = areaCounts(g.items);
+    const inner = `<span class="rp-area-top"><span class="rp-area-name">${esc(g.name)}</span>
+        <span class="rp-area-score">${score === null ? '<span class="rp-muted rp-small">Not scored</span>' : `${score}<small>/100</small>`}</span></span>
+      <span class="rp-bar rp-bar-${v.tone}" aria-hidden="true"><i style="width:${score ?? 0}%"></i></span>
+      <span class="rp-area-counts">
+        <span class="rp-cnt rp-t-good">${icon('check')}${c.pass}<span class="rp-cnt-w"> passed</span></span>
+        <span class="rp-cnt rp-t-warn">${icon('alert')}${c.check}<span class="rp-cnt-w"> to check</span></span>
+        <span class="rp-cnt rp-t-bad">${icon('x')}${c.fail}<span class="rp-cnt-w"> failed</span></span>
+      </span>`;
+    const label = `${g.name}: ${score === null ? 'not scored' : `${score} out of 100`}, ${c.pass} passed, ${c.check} to check, ${c.fail} failed`;
+    return `<li class="rp-area rp-area-${v.tone}">${print ? `<div class="rp-area-in">${inner}</div>`
+      : `<button type="button" class="rp-area-in" data-jump="${esc(g.key)}" aria-label="${esc(label)}. Show these checks">${inner}</button>`}</li>`;
+  }).join('');
+  return `<section class="rp-areas" aria-labelledby="areas-h">
+    <h2 id="areas-h" class="rp-h2">Score by area</h2>
+    ${print ? `<p class="rp-muted rp-small">${icon('check')} passed · ${icon('alert')} to check · ${icon('x')} failed</p>` : '<p class="rp-muted rp-lead">Pick an area to see its checks.</p>'}
+    <ul class="rp-area-grid">${cards}</ul>
+    ${idle.length ? `<p class="rp-muted rp-small rp-idle">Not checked this time: ${idle.map((g) => esc(g.name)).join(', ')}.</p>` : ''}
+  </section>`;
+}
+
+// ---------- full checklist (QA / Developer) ----------
+
+function rowHtml(r, ri, mode) {
+  const s = stInfo(r.status);
+  return `<li class="rp-row rp-row-${s.tone}" id="r-${esc(r.id)}">
+    <details data-ri="${ri}" data-kind="row">
+      <summary class="rp-row-sum">
+        ${stBadge(r.status, 'rp-st-row')}
+        <span class="rp-row-txt">
+          <span class="rp-row-h">${esc(plainHead(r))}${mode === 'dev' ? ` <code class="rp-rid">${esc(r.id)}</code>` : ''}</span>
+          <span class="rp-row-msg">${esc(r.message)}</span>
+        </span>
+        ${icon('chevron', 'rp-chev')}
+      </summary>
+      <div class="rp-row-body" data-slot="body"></div>
+    </details>
+  </li>`;
 }
 
 function filterResults(results, f) {
   const q = f.q.trim().toLowerCase();
   return results.filter((r) => {
-    if (!f.showHidden && HIDDEN_BY_DEFAULT.has(r.status) && f.status !== r.status) return false;
+    if (!f.showSkipped && SKIPPED.has(r.status)) return false;
     if (f.status && r.status !== f.status) return false;
-    if (f.severity && r.severity !== f.severity) return false;
-    if (f.fixBy && r.meta?.fixBy !== f.fixBy) return false;
-    if (f.who && r.meta?.whoConfirms !== f.who) return false;
     if (q) {
-      const hay = [r.id, r.message, r.meta?.plain, r.meta?.check, r.meta?.sectionName, r.meta?.rule,
+      const hay = [r.id, r.message, r.meta?.plain, r.meta?.check, r.meta?.sectionName, r.meta?.rule, areaName(secKey(r), ''),
         ...(r.evidence ?? []).map((e) => `${e.detail} ${e.url ?? ''}`)].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -234,24 +425,26 @@ function filterResults(results, f) {
   });
 }
 
-function groupedHtml(results, mode, scanId, print) {
-  const auto = results.filter((r) => r.status !== 'manual');
-  const sections = new Map();
-  for (const r of auto) {
-    const key = r.meta?.section ?? '?';
-    if (!sections.has(key)) sections.set(key, { name: r.meta?.sectionName ?? 'Other', items: [] });
-    sections.get(key).items.push(r);
-  }
-  const ordered = [...sections.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
-  if (!ordered.length) return '<p class="empty-note">No checks match these filters.</p>';
-  return ordered.map(([, s]) => {
-    s.items.sort((a, b) => statusOrder(a) - statusOrder(b) || sevOrder(a) - sevOrder(b));
-    const counts = {};
-    for (const r of s.items) counts[r.status] = (counts[r.status] ?? 0) + 1;
-    const small = Object.entries(counts).sort((a, b) => (STATUS[a[0]]?.order ?? 9) - (STATUS[b[0]]?.order ?? 9))
-      .map(([k, v]) => `${v} ${statusLabel(k).toLowerCase()}`).join(' · ');
-    return `<section class="card group"><h3 class="group-h">${esc(shortSection(s.name))} <small>${esc(small)}</small></h3>
-      <div class="group-body">${s.items.map((r) => resultHtml(r, mode, scanId, print)).join('')}</div></section>`;
+function groupsHtml(shown, results, mode, openAll) {
+  const idx = new Map(results.map((r, i) => [r, i]));
+  const list = shown.filter((r) => r.status !== 'manual');
+  const groups = areaGroups(list);
+  if (!groups.length) return '<p class="rp-empty">No checks match. Try another filter or clear the search.</p>';
+  return groups.map((g) => {
+    g.items.sort((a, b) => statusOrder(a) - statusOrder(b) || sevOrder(a) - sevOrder(b));
+    const c = areaCounts(g.items);
+    const mini = [
+      c.fail ? `<span class="rp-cnt rp-t-bad">${icon('x')}${c.fail}<span class="sr-only"> failed</span></span>` : '',
+      c.check ? `<span class="rp-cnt rp-t-warn">${icon('alert')}${c.check}<span class="sr-only"> need attention</span></span>` : '',
+      c.pass ? `<span class="rp-cnt rp-t-good">${icon('check')}${c.pass}<span class="sr-only"> passed</span></span>` : '',
+    ].join('');
+    return `<section class="rp-group" id="area-${esc(g.key)}" aria-label="${esc(g.name)}">
+      <details${openAll ? ' open' : ''} data-group="${esc(g.key)}">
+        <summary class="rp-group-sum">${icon('chevron', 'rp-chev')}<span class="rp-group-name">${esc(g.name)}</span>
+          <span class="rp-group-n rp-muted">${plural(g.items.length, 'check')}</span><span class="rp-group-mini">${mini}</span></summary>
+        <ul class="rp-rows">${g.items.map((r) => rowHtml(r, idx.get(r), mode)).join('')}</ul>
+      </details>
+    </section>`;
   }).join('');
 }
 
@@ -260,79 +453,132 @@ function loadTicks(id) {
   try { return new Set(JSON.parse(localStorage.getItem(ticksKey(id)) ?? '[]')); } catch { return new Set(); }
 }
 
-function manualHtml(results, mode, scanId, print, ticks) {
-  const manual = results.filter((r) => r.status === 'manual');
-  const tick = (key, label) => print
-    ? `<span class="box" aria-hidden="true"></span><span>${label}</span>`
-    : `<input type="checkbox" id="tick-${esc(key)}" data-tick="${esc(key)}" ${ticks.has(key) ? 'checked' : ''}><label for="tick-${esc(key)}">${label}</label>`;
-  const items = manual.map((r) => `<li class="manual-item">
-      <div class="tick">${tick(r.id, `<b>${esc(headline(r))}</b>`)}</div>
-      <p class="res-msg">${esc(r.message)}</p>
-      ${shotsHtml(r, scanId, print)}
-      <p class="res-meta">${sevPill(r.severity)} <span>Who confirms: <b>${esc(r.meta?.whoConfirms ?? '—')}</b></span>${mode === 'dev' ? ` <code class="rid">${esc(r.id)}</code>` : ''}</p>
-      ${stepsHtml(r)}
+function manualHtml(shown, mode, scanId, print, ticks) {
+  const manual = shown.filter((r) => r.status === 'manual');
+  const total = manual.length + ALWAYS_MANUAL.length;
+  const done = manual.filter((r) => ticks.has(r.id)).length + ALWAYS_MANUAL.filter((_, i) => ticks.has(`always-${i}`)).length;
+  const tick = (key, label) => (print
+    ? `<span class="rp-box" aria-hidden="true"></span><span>${label}</span>`
+    : `<input type="checkbox" id="tick-${esc(key)}" data-tick="${esc(key)}" ${ticks.has(key) ? 'checked' : ''}><label for="tick-${esc(key)}">${label}</label>`);
+  const items = manual.map((r) => `<li class="rp-mitem">
+      <div class="rp-tick">${tick(r.id, `<b>${esc(plainHead(r))}</b>${mode === 'dev' ? ` <code class="rp-rid">${esc(r.id)}</code>` : ''}`)}</div>
+      <div class="rp-mitem-body">
+        <p class="rp-msg">${gloss(r.message)}</p>
+        <p class="rp-chips">${sevChip(r.severity)}${r.meta?.whoConfirms && r.meta.whoConfirms !== '—' ? `<span class="rp-chip"><span class="rp-chip-k">Who checks</span> ${esc(r.meta.whoConfirms)}</span>` : ''}</p>
+        ${stepsHtml(r)}
+        ${shotsHtml(r, scanId, print, print ? 2 : 6)}
+        ${!print && mode === 'dev' ? techHtml(r, 'qa') : ''}
+      </div>
     </li>`).join('');
-  const always = ALWAYS_MANUAL.map((t, i) => `<li class="tick">${tick(`always-${i}`, esc(t))}</li>`).join('');
-  return `<section class="card pad manual" aria-labelledby="manual-h">
-    <h3 id="manual-h" class="h-section">Manual checks <small class="muted">${manual.length} for this site</small></h3>
-    <p class="muted">These need a person. Tick them off as you go${print ? '' : ' (ticks are saved on this browser only)'}.</p>
-    ${items ? `<ul class="manual-list">${items}</ul>` : '<p class="empty-note">No manual checks match these filters.</p>'}
-    <h4 class="h-small">What a website address alone can't check</h4>
-    <ul class="always">${always}</ul>
+  const always = ALWAYS_MANUAL.map((t, i) => `<li class="rp-tick">${tick(`always-${i}`, esc(t))}</li>`).join('');
+  return `<section class="rp-card rp-pad rp-manual" aria-labelledby="manual-h">
+    <h2 id="manual-h" class="rp-h2">Check by hand ${print ? `<span class="rp-h2-sub">${plural(manual.length, 'item')} for this site</span>` : `<span class="rp-h2-sub" data-slot="tick-count">${done} of ${total} done</span>`}</h2>
+    <p class="rp-muted rp-lead">These need a person. Tick them off as you go${print ? '' : ' (ticks are saved on this browser only)'}.</p>
+    ${items ? `<ol class="rp-manual-list">${items}</ol>` : '<p class="rp-empty">No hand checks match.</p>'}
+    <h3 class="rp-h3">What a website address alone can't check</h3>
+    <ul class="rp-always">${always}</ul>
   </section>`;
 }
 
-function selectHtml(id, label, values, labelFn = (v) => v) {
-  return `<div class="field"><label for="${id}">${esc(label)}</label><select id="${id}">
-    <option value="">All</option>${values.map((v) => `<option value="${esc(v)}">${esc(labelFn(v))}</option>`).join('')}</select></div>`;
-}
-
-function filtersHtml(results) {
-  const uniq = (fn) => [...new Set(results.map(fn).filter((v) => v && v !== '—'))];
-  const statuses = uniq((r) => r.status).sort((a, b) => (STATUS[a]?.order ?? 9) - (STATUS[b]?.order ?? 9));
-  const sevs = uniq((r) => r.severity).sort((a, b) => (SEVERITY[a]?.order ?? 9) - (SEVERITY[b]?.order ?? 9));
-  const hiddenCount = results.filter((r) => HIDDEN_BY_DEFAULT.has(r.status)).length;
-  return `<div class="filters" role="search" aria-label="Filter checks">
-    <div class="field grow"><label for="f-q">Search</label><input id="f-q" type="search" placeholder="Words, check ID, page…" autocomplete="off"></div>
-    ${selectHtml('f-status', 'Status', statuses, statusLabel)}
-    ${selectHtml('f-sev', 'Severity', sevs, sevLabel)}
-    ${selectHtml('f-fix', 'Fix by', uniq((r) => r.meta?.fixBy).sort())}
-    ${selectHtml('f-who', 'Who confirms', uniq((r) => r.meta?.whoConfirms).sort())}
-    <div class="field check"><input type="checkbox" id="f-hidden"><label for="f-hidden">Show “Not checked” and “Doesn't apply” (${hiddenCount})</label></div>
-  </div>
-  <p class="muted result-count" aria-live="polite" data-slot="count"></p>`;
-}
-
-function devExtrasHtml(rec) {
+function detectionHtml(rec) {
   const d = rec.detection ?? {};
   const list = (t, arr) => `<dt>${esc(t)}</dt><dd>${arr?.length ? arr.map((x) => `<code>${esc(x)}</code>`).join(' ') : '—'}</dd>`;
-  return `<section class="card pad" aria-labelledby="det-h">
-    <h3 id="det-h" class="h-section">Detection</h3>
-    <dl class="kv">
+  return `<section class="rp-card rp-pad" aria-labelledby="det-h">
+    <h2 id="det-h" class="rp-h2">Detection</h2>
+    <dl class="rp-kv">
       <dt>Platform</dt><dd><code>${esc(d.platform ?? '—')}</code>${d.version ? ` <code>${esc(d.version)}</code>` : ''}</dd>
       <dt>Theme</dt><dd>${esc(d.theme ?? '—')}</dd>
       <dt>Environment</dt><dd><code>${esc(d.environment ?? '—')}</code></dd>
       ${list('Plugins / apps', d.plugins)}${list('Front end', d.frontEnd)}${list('Hosting', d.hosting)}${list('Signals', d.signals)}
       <dt>Scan ID</dt><dd><code>${esc(rec.id)}</code></dd>
-      <dt>Raw data</dt><dd><a href="/api/scans/${esc(rec.id)}" target="_blank" rel="noopener">/api/scans/${esc(rec.id)}<span class="sr-only"> (opens in a new tab)</span></a></dd>
+      <dt>Raw data</dt><dd><a href="/api/scans/${esc(rec.id)}" target="_blank" rel="noopener noreferrer">/api/scans/${esc(rec.id)}<span class="sr-only"> (opens in a new tab)</span></a></dd>
     </dl>
   </section>`;
 }
 
+const CHIPS = [
+  { key: '', label: 'All' },
+  { key: 'fail', label: 'Failed' },
+  { key: 'warn', label: 'Needs attention' },
+  { key: 'manual', label: 'Check by hand' },
+  { key: 'pass', label: 'Passed' },
+];
+
+function checklistHtml(results) {
+  const visible = results.filter((r) => !SKIPPED.has(r.status));
+  const n = (k) => (k ? visible.filter((r) => r.status === k).length : visible.length);
+  const skipped = results.length - visible.length;
+  return `<section class="rp-checklist" aria-labelledby="all-h">
+    <h2 id="all-h" class="rp-h2">All checks</h2>
+    <div class="rp-filters">
+      <div class="rp-chiprow" role="group" aria-label="Show">
+        ${CHIPS.map((c) => `<button type="button" class="rp-fchip" data-filter="${c.key}" aria-pressed="${c.key === '' ? 'true' : 'false'}">${c.key ? icon(stInfo(c.key).icon) : ''}${esc(c.label)} <span class="rp-fchip-n">${n(c.key)}</span></button>`).join('')}
+      </div>
+      <div class="rp-search">
+        <label for="f-q" class="sr-only">Search the checks</label>
+        ${icon('search', 'rp-search-ic')}
+        <input id="f-q" type="search" placeholder="Search: words, page, check ID…" autocomplete="off">
+      </div>
+    </div>
+    <div class="rp-listbar">
+      <p class="rp-muted rp-small" aria-live="polite" data-slot="count"></p>
+      <div class="rp-listbar-btns">
+        ${skipped ? `<button type="button" class="rp-link" data-action="skipped" aria-pressed="false">Show ${plural(skipped, 'skipped check')}</button>` : ''}
+        <button type="button" class="rp-link" data-action="expand">Open all</button>
+        <button type="button" class="rp-link" data-action="collapse">Close all</button>
+      </div>
+    </div>
+    <div data-slot="list"></div>
+    <div data-slot="manual"></div>
+  </section>`;
+}
+
+// ---------- print checklist ----------
+
+function printChecklistHtml(results, scanId) {
+  const shown = results.filter((r) => !SKIPPED.has(r.status));
+  const hidden = results.length - shown.length;
+  const groups = areaGroups(shown.filter((r) => r.status !== 'manual'));
+  const body = groups.map((g) => {
+    g.items.sort((a, b) => statusOrder(a) - statusOrder(b) || sevOrder(a) - sevOrder(b));
+    const c = areaCounts(g.items);
+    return `<section class="rp-pgroup">
+      <h3 class="rp-pgroup-h">${esc(g.name)} <span class="rp-muted">· ${c.pass} passed · ${c.check} to check · ${c.fail} failed</span></h3>
+      <ul class="rp-rows">${g.items.map((r) => {
+        const s = stInfo(r.status);
+        return `<li class="rp-row rp-row-${s.tone} rp-prow${isProblem(r) ? ' rp-prow-open' : ''}">
+          <div class="rp-row-sum">${stBadge(r.status, 'rp-st-row')}<span class="rp-row-txt"><span class="rp-row-h">${esc(plainHead(r))}</span><span class="rp-row-msg">${gloss(r.message)}</span></span></div>
+          ${isProblem(r) ? `<div class="rp-row-body">${printBody(r, scanId)}</div>` : ''}
+        </li>`;
+      }).join('')}</ul>
+    </section>`;
+  }).join('');
+  return `<section class="rp-checklist" aria-labelledby="all-h">
+    <h2 id="all-h" class="rp-h2">All checks</h2>
+    ${hidden ? `<p class="rp-muted rp-small">${plural(hidden, 'check')} not checked or not applicable are left out; see the CSV or JSON export.</p>` : ''}
+    ${body}
+  </section>`;
+}
+
+// ---------- pages checked ----------
+
 function pagesHtml(rec, print) {
   const pages = rec.pages ?? [];
   if (!pages.length) return '';
-  return `<section class="card pad pages" aria-labelledby="pages-h">
-    <h2 id="pages-h" class="h-section">Pages checked <small class="muted">${pages.length}</small></h2>
-    <ul class="page-grid">${pages.map((p) => {
+  const KIND = { home: 'Home page', category: 'Category', product: 'Product', blog: 'Blog', contact: 'Contact', cart: 'Cart', checkout: 'Checkout', other: 'Page' };
+  return `<section class="rp-card rp-pad rp-pagesec" aria-labelledby="pages-h">
+    <h2 id="pages-h" class="rp-h2">Pages checked <span class="rp-h2-sub">${pages.length}</span></h2>
+    <ul class="rp-page-grid">${pages.map((p) => {
       const src = p.screenshot ? fileUrl(rec.id, p.screenshot) : '';
       const thumb = src
-        ? (print ? `<img src="${esc(src)}" alt="" loading="eager">`
-          : `<button type="button" class="thumb" data-lightbox="${esc(src)}" data-caption="${esc(p.url)}"><img src="${esc(src)}" alt="Screenshot of ${esc(pathOf(p.url))}" loading="lazy"></button>`)
-        : '<div class="thumb none" aria-hidden="true">No screenshot</div>';
-      return `<li class="page">${thumb}
-        <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="pg-path">${esc(pathOf(p.url))}<span class="sr-only"> (opens in a new tab)</span></a>
-        <span class="muted">${esc(p.kind)} · ${p.status ? `HTTP ${esc(p.status)}` : 'no answer'}</span></li>`;
+        ? (print ? `<img class="rp-pthumb" src="${esc(src)}" alt="" loading="eager">`
+          : thumbButton(rec.id, p.screenshot, p.url, `Screenshot of ${pathOf(p.url)}`, 'rp-thumb rp-pthumb'))
+        : '<div class="rp-thumb rp-pthumb rp-none" aria-hidden="true">No screenshot</div>';
+      const ok = p.status >= 200 && p.status < 400;
+      return `<li class="rp-page">${thumb}
+        <span class="rp-page-kind">${esc(KIND[p.kind] ?? p.kind ?? 'Page')}</span>
+        <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" class="rp-page-path">${esc(pathOf(p.url))}<span class="sr-only"> (opens in a new tab)</span></a>
+        <span class="rp-small ${ok ? 'rp-muted' : 'rp-bad-text'}">${p.status ? (ok ? 'Opened fine' : `Error (HTTP ${esc(p.status)})`) : 'No answer'}</span></li>`;
     }).join('')}</ul>
   </section>`;
 }
@@ -340,7 +586,6 @@ function pagesHtml(rec, print) {
 // ---------- Browsers & devices (RES-07 matrix, RES-09 before / after) ----------
 // Rendered generically: the field names in RES-07's data may vary, so values are found by key pattern.
 
-/** First value of `obj` whose key matches `re` (case-insensitive). */
 function pick(obj, re) {
   if (!obj || typeof obj !== 'object') return undefined;
   const k = Object.keys(obj).find((key) => re.test(key));
@@ -348,7 +593,6 @@ function pick(obj, re) {
 }
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-/** The per-combination rows in a result's data: the first array of objects found (data itself, or one level down). */
 function comboRows(data) {
   if (Array.isArray(data)) return data.filter((x) => x && typeof x === 'object');
   if (!data || typeof data !== 'object') return [];
@@ -357,44 +601,50 @@ function comboRows(data) {
 }
 
 function deviceGroup(label, row) {
-  const s = `${label} ${pick(row, /type|form|class|category|group/i) ?? ''}`.toLowerCase();
+  const dev = String(row?.device ?? '').toLowerCase();
+  if (dev === 'phone' || dev === 'mobile') return 'Phone';
+  if (dev === 'tablet') return 'Tablet';
+  if (dev === 'desktop') return 'Desktop';
+  const s = `${label} ${dev} ${pick(row, /type|form|class|category|group/i) ?? ''}`.toLowerCase();
   if (/ipad|tablet|\btab\b|galaxy tab|surface/.test(s)) return 'Tablet';
   if (/iphone|pixel|galaxy|android|phone|mobile|moto|oneplus/.test(s)) return 'Phone';
   return 'Desktop';
 }
 
+const truthy = (v) => v === true || v === 'yes' || (typeof v === 'number' && v > 0);
+const countOf = (v) => (Array.isArray(v) ? v.length : Number(v));
+
 function rowStatus(row) {
   const st = String(pick(row, /^(status|result|verdict)$/i) ?? '').toLowerCase();
   if (['pass', 'warn', 'fail', 'blocked', 'error'].includes(st)) return st;
   if (st === 'ok') return 'pass';
-  const loaded = pick(row, /load/i);
-  const nav = pick(row, /nav/i);
+  const loaded = row.loaded ?? pick(row, /^load/i);
+  const nav = row.navOk ?? pick(row, /^nav/i);
   if (loaded === false || nav === false) return 'fail';
-  const errors = Number(pick(row, /error/i) ?? 0) || (Array.isArray(pick(row, /error/i)) ? pick(row, /error/i).length : 0);
-  const overflow = pick(row, /overflow|scroll/i);
-  const broken = pick(row, /broken|image/i);
-  const brokenN = Array.isArray(broken) ? broken.length : Number(broken ?? 0) || 0;
-  if (overflow === true || brokenN > 0 || errors > 0) return 'warn';
+  const errors = countOf(row.jsErrors ?? row.errors ?? 0) || 0;
+  const overflow = row.overflowPx ?? row.overflow ?? pick(row, /overflow|scroll/i);
+  const broken = countOf(row.brokenImages ?? pick(row, /broken/i) ?? 0) || 0;
+  if (truthy(overflow) || broken > 0 || errors > 0) return 'warn';
   return 'pass';
 }
 
 function rowFacts(row) {
   if (!row) return [];
   const facts = [];
-  const yes = (v) => v === true || v === 'yes' || v === 1;
-  const loaded = pick(row, /load/i);
-  if (loaded !== undefined && typeof loaded !== 'number') facts.push([yes(loaded) ? 'Page loaded' : "Page didn't load", !yes(loaded)]);
-  else if (typeof loaded === 'number') facts.push([`Loaded in ${(loaded / 1000).toFixed(1)} s`, false]);
-  const nav = pick(row, /nav/i);
-  if (nav !== undefined) facts.push([yes(nav) ? 'Menu works' : "Menu didn't work", !yes(nav)]);
-  const errV = pick(row, /error/i);
-  const errN = Array.isArray(errV) ? errV.length : Number(errV);
-  if (errV !== undefined && Number.isFinite(errN)) facts.push([errN ? `${errN} code error${errN > 1 ? 's' : ''}` : 'No code errors', errN > 0]);
-  const ov = pick(row, /overflow|scroll/i);
-  if (ov !== undefined) facts.push([yes(ov) ? 'Scrolls sideways' : 'No sideways scrolling', yes(ov)]);
-  const br = pick(row, /broken|image/i);
-  const brN = Array.isArray(br) ? br.length : Number(br);
-  if (br !== undefined && Number.isFinite(brN)) facts.push([brN ? `${brN} broken image${brN > 1 ? 's' : ''}` : 'No broken images', brN > 0]);
+  const loaded = row.loaded ?? pick(row, /^load(ed)?$/i);
+  if (loaded !== undefined) facts.push([loaded ? 'Page loaded' : "Page didn't load", !loaded]);
+  const ms = row.loadMs ?? pick(row, /loadms|time/i);
+  if (typeof ms === 'number' && ms > 0) facts.push([`Loaded in ${(ms / 1000).toFixed(1)} s`, ms > 8000]);
+  const nav = row.navOk ?? pick(row, /^nav/i);
+  if (nav !== undefined && typeof nav !== 'string') facts.push([nav ? 'Menu works' : "Menu didn't work", !nav]);
+  const errV = row.jsErrors ?? row.errors ?? pick(row, /error/i);
+  const errN = countOf(errV);
+  if (errV !== undefined && Number.isFinite(errN)) facts.push([errN ? plural(errN, 'code error') : 'No code errors', errN > 0]);
+  const ov = row.overflowPx ?? row.overflow ?? pick(row, /overflow|scroll/i);
+  if (ov !== undefined) facts.push([truthy(ov) ? 'Scrolls sideways' : 'No sideways scrolling', truthy(ov)]);
+  const br = row.brokenImages ?? pick(row, /broken/i);
+  const brN = countOf(br);
+  if (br !== undefined && Number.isFinite(brN)) facts.push([brN ? plural(brN, 'broken image') : 'No broken images', brN > 0]);
   return facts;
 }
 
@@ -404,52 +654,54 @@ function devicesHtml(rec, print) {
   const res07 = (rec.results ?? []).find((r) => r.id === 'RES-07');
   const res09 = (rec.results ?? []).find((r) => r.id === 'RES-09');
   const rows = comboRows(res07?.data);
-  const evShots = (res07?.evidence ?? []).filter((e) => e.screenshot);
+  // RES-09's own thumbnails are tiny diff images; the full screenshots (lazy-loaded) look much sharper
+  const thumbs = new Map();
+
   const cards = [];
-  const used = new Set();
-  const rowLabel = (row) => {
-    const dev = pick(row, /^(device|name|label|combo|combination)$/i) ?? pick(row, /device|label/i) ?? '';
-    const br = pick(row, /browser|engine/i) ?? '';
-    return [dev, br].filter(Boolean).join(' · ');
-  };
-  // evidence first (one screenshot per combination), matched to a data row by label
-  for (const e of evShots) {
-    const ne = norm(e.detail);
-    const row = rows.find((r, i) => !used.has(i) && (() => {
-      const shot = pick(r, /screenshot|shot|file|image$/i);
-      if (typeof shot === 'string' && shot === e.screenshot) return true;
-      const dev = norm(pick(r, /device|name|label/i));
-      const br = norm(pick(r, /browser|engine/i));
-      return dev && ne.includes(dev) && (!br || ne.includes(br) || ne.includes(br.split(' ')[0]));
-    })());
-    if (row) used.add(rows.indexOf(row));
-    cards.push({ label: e.detail || 'Screenshot', shot: e.screenshot, row });
+  const pagesInRows = new Set(rows.map((r) => r.page).filter(Boolean));
+  if (rows.length) {
+    rows.forEach((r, i) => {
+      const dev = pick(r, /^(combination|combo|label|name)$/i);
+      const label = dev || [pick(r, /^device$/i), pick(r, /browser/i) ?? pick(r, /engine/i)].filter(Boolean).join(' · ') || `Combination ${i + 1}`;
+      const shot = pick(r, /^(screenshot|shot|file|image)$/i);
+      cards.push({ label: String(label), sub: pagesInRows.size > 1 && r.page ? (pathOf(r.page) === '/' ? 'Home page' : pathOf(r.page)) : '', shot: typeof shot === 'string' ? shot : undefined, row: r });
+    });
+    // rows without a screenshot field: borrow one from evidence with a matching label
+    const ev = (res07?.evidence ?? []).filter((e) => e.screenshot);
+    for (const c of cards) {
+      if (c.shot) continue;
+      const e = ev.find((x) => norm(x.detail).includes(norm(c.label)));
+      if (e) c.shot = e.screenshot;
+    }
+  } else {
+    for (const e of (res07?.evidence ?? []).filter((x) => x.screenshot)) cards.push({ label: e.detail || 'Screenshot', shot: e.screenshot, row: null });
   }
-  rows.forEach((r, i) => {
-    if (used.has(i)) return;
-    const shot = pick(r, /screenshot|shot|file/i);
-    cards.push({ label: rowLabel(r) || `Combination ${i + 1}`, shot: typeof shot === 'string' ? shot : undefined, row: r });
-  });
 
   const ba = (res09?.evidence ?? []).filter((e) => e.screenshot);
   if (!cards.length && !ba.length) return '';
 
-  const groups = ['Phone', 'Tablet', 'Desktop'].map((g) => ({ g, items: cards.filter((c) => deviceGroup(c.label, c.row) === g) })).filter((x) => x.items.length);
-  const img = (name, cap, alt) => {
-    const src = fileUrl(rec.id, name);
-    return print ? `<img src="${esc(src)}" alt="" loading="eager">`
-      : `<button type="button" class="thumb" data-lightbox="${esc(src)}" data-caption="${esc(cap)}"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></button>`;
-  };
-  const groupHtml = groups.map(({ g, items }) => `<div class="dev-group"><h3>${g}${items.length > 1 ? 's' : ''}</h3>
-    <ul class="dev-grid">${items.map((c) => {
-      const st = c.row ? rowStatus(c.row) : (res07?.status === 'fail' ? 'warn' : res07?.status === 'pass' ? 'pass' : null);
-      const facts = rowFacts(c.row);
-      return `<li class="dev-card ${g.toLowerCase()}">
-        ${c.shot ? img(c.shot, c.label, `Screenshot on ${c.label}`) : '<div class="thumb none" aria-hidden="true">No screenshot</div>'}
-        <div class="dev-title"><span>${esc(c.label)}</span>${st ? statusPill(st) : ''}</div>
-        ${facts.length ? `<ul class="dev-facts">${facts.map(([t, bad]) => `<li class="${bad ? 'bad' : ''}">${bad ? '✗' : '✓'} ${esc(t)}</li>`).join('')}</ul>` : ''}
-      </li>`;
-    }).join('')}</ul></div>`).join('');
+  const img = (name, cap, alt, cls) => (print
+    ? `<img class="${cls}" src="${esc(fileUrl(rec.id, thumbs.get(name) ?? name))}" alt="" loading="eager">`
+    : thumbButton(rec.id, name, cap, alt, `rp-thumb ${cls}`, thumbs.get(name)));
+
+  const GROUPS = [['Phone', 'phone', 'Phones'], ['Tablet', 'tablet', 'Tablets'], ['Desktop', 'desktop', 'Desktops']];
+  const groupHtml = GROUPS.map(([g, ic, many]) => {
+    const items = cards.filter((c) => deviceGroup(c.label, c.row) === g);
+    if (!items.length) return '';
+    const bad = items.filter((c) => c.row && rowStatus(c.row) !== 'pass').length;
+    return `<div class="rp-dev-group">
+      <h3 class="rp-h3">${icon(ic)} ${items.length > 1 ? many : g} <span class="rp-h2-sub">${items.length} checked${bad ? ` · ${bad} with problems` : ''}</span></h3>
+      <ul class="rp-dev-grid rp-dev-${ic}">${items.map((c) => {
+        const st = c.row ? rowStatus(c.row) : null;
+        const facts = rowFacts(c.row);
+        const cap = `${c.label}${c.sub ? ` · ${c.sub}` : ''}`;
+        return `<li class="rp-dev-card">
+          ${c.shot ? img(c.shot, cap, `Screenshot on ${cap}`, 'rp-dthumb') : '<div class="rp-thumb rp-dthumb rp-none" aria-hidden="true">No screenshot</div>'}
+          <div class="rp-dev-title"><span class="rp-dev-name"><b>${esc(c.label)}</b>${c.sub ? `<span class="rp-muted rp-small rp-dev-sub">${esc(c.sub)}</span>` : ''}</span>${st ? stBadge(st) : ''}</div>
+          ${facts.length ? `<ul class="rp-dev-facts">${facts.map(([t, isBad]) => `<li class="${isBad ? 'rp-bad' : ''}">${icon(isBad ? 'x' : 'check')}<span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+        </li>`;
+      }).join('')}</ul></div>`;
+  }).join('');
 
   let baHtml = '';
   if (ba.length) {
@@ -458,21 +710,24 @@ function devicesHtml(rec, print) {
     const pairs = [];
     if (before.length && after.length) for (let i = 0; i < Math.max(before.length, after.length); i++) pairs.push([before[i], after[i]]);
     else for (let i = 0; i < ba.length; i += 2) pairs.push([ba[i], ba[i + 1]]);
-    baHtml = `<div class="dev-group"><h3>Changes since the last check ${statusPill(res09.status)}</h3>
-      <p class="res-msg">${esc(res09.message)}</p>
-      ${pairs.map(([b, a]) => `<div class="ba">
-        ${[['Before', b], ['After', a]].map(([t, e]) => (e ? `<figure><figcaption>${t}${baNote(e.detail) ? `<span class="muted"> · ${esc(baNote(e.detail))}</span>` : ''}</figcaption>${img(e.screenshot, `${t}: ${e.detail ?? ''}`, `${t}: ${e.detail ?? ''}`)}</figure>` : '<div></div>')).join('')}
+    baHtml = `<div class="rp-dev-group">
+      <h3 class="rp-h3">Changes since the last check ${stBadge(res09.status)}</h3>
+      <p class="rp-msg">${esc(res09.message)}</p>
+      ${pairs.map(([b, a]) => `<div class="rp-ba">
+        ${[['Before', b], ['After', a]].map(([t, e]) => (e ? `<figure><figcaption><b>${t}</b>${baNote(e.detail) ? `<span class="rp-muted"> · ${esc(baNote(e.detail))}</span>` : ''}</figcaption>${img(e.screenshot, `${t}: ${e.detail ?? ''}`, `${t}: ${e.detail ?? ''}`, 'rp-bathumb')}</figure>` : '<div></div>')).join('')}
       </div>`).join('')}</div>`;
   }
 
-  return `<section class="card pad devices" aria-labelledby="devices-h">
-    <h2 id="devices-h" class="h-section">Browsers &amp; devices ${res07 ? statusPill(res07.status) : ''}</h2>
-    ${res07 ? `<p class="res-msg">${esc(res07.message)}</p>` : ''}
+  return `<section class="rp-card rp-pad rp-devices" aria-labelledby="devices-h">
+    <h2 id="devices-h" class="rp-h2">Browsers &amp; devices ${res07 ? stBadge(res07.status) : ''}</h2>
+    ${res07 ? `<p class="rp-msg">${esc(res07.message)}</p>` : ''}
+    ${print ? '' : '<p class="rp-muted rp-small">Select a screenshot to see it larger.</p>'}
     ${groupHtml}${baHtml}
   </section>`;
 }
 
-/** Fill "what changed since the last scan" by comparing with the previous finished scan of the same address. */
+// ---------- what changed since the last scan ----------
+
 async function fillChanges(root, rec) {
   const slot = root.querySelector('[data-slot="changes"]');
   if (!slot) return;
@@ -480,16 +735,15 @@ async function fillChanges(root, rec) {
     const list = await api('/api/scans');
     const prev = list.filter((s) => s.id !== rec.id && s.url === rec.url && s.state === 'done' && s.createdAt < rec.createdAt)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    if (!prev) { slot.textContent = 'First scan of this address: nothing to compare with yet.'; return; }
+    if (!prev) { slot.textContent = ''; return; }
     const old = await api(`/api/scans/${encodeURIComponent(prev.id)}`);
     const oldProblems = new Set((old.results ?? []).filter(isProblem).map((r) => r.id));
     const nowProblems = new Set((rec.results ?? []).filter(isProblem).map((r) => r.id));
     const nowPass = new Set((rec.results ?? []).filter((r) => r.status === 'pass').map((r) => r.id));
     const fixed = [...oldProblems].filter((id) => nowPass.has(id)).length;
     const added = [...nowProblems].filter((id) => !oldProblems.has(id)).length;
-    const scoreTxt = old.summary?.score != null && rec.summary?.score != null
-      ? ` Score ${old.summary.score} → ${rec.summary.score}.` : '';
-    slot.innerHTML = `Since the scan on <a href="#/scan/${esc(prev.id)}">${esc(fmtDate(prev.createdAt))}</a>: <b>${fixed}</b> fixed, <b>${added}</b> new problem${added === 1 ? '' : 's'}.${esc(scoreTxt)}`;
+    const scoreTxt = old.summary?.score != null && rec.summary?.score != null ? ` Score ${old.summary.score} → ${rec.summary.score}.` : '';
+    slot.innerHTML = `Since the check on <a href="#/scan/${esc(prev.id)}">${esc(fmtDate(prev.createdAt))}</a>: <b>${fixed}</b> fixed, <b>${added}</b> new problem${added === 1 ? '' : 's'}.${esc(scoreTxt)}`;
   } catch {
     slot.textContent = '';
   }
@@ -497,105 +751,177 @@ async function fillChanges(root, rec) {
 
 // ---------- main ----------
 
+function ensureCss() {
+  if (typeof document === 'undefined' || document.querySelector('link[href*="css/report.css"]')) return;
+  const l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = '/css/report.css';
+  document.head.append(l);
+}
+
+/** Area to open after switching from the Summary's "Score by area" to the checklist. */
+let pendingJump = null;
+
 /**
  * Render a finished scan into `root`.
- * opts: { view: 'pm'|'qa'|'dev', print: boolean, onView(key), onRescan(), openLightbox(src, caption, trigger) }
+ * opts: { view: 'pm'|'qa'|'dev', print: boolean, onView(key, focusTab), onRescan(btn), openLightbox(src, caption, trigger) }
  */
 export function renderReport(root, rec, opts = {}) {
+  ensureCss();
   const print = !!opts.print;
   const results = rec.results ?? [];
   const scanId = rec.id;
-  const ticks = loadTicks(scanId);
+  root.classList.add('rp');
 
   if (print) {
-    const shown = results.filter((r) => !HIDDEN_BY_DEFAULT.has(r.status));
-    const hidden = results.length - shown.length;
-    root.innerHTML = `${headerHtml(rec, true)}${categoriesHtml(rec)}${pmHtml(rec)}
-      <div class="page-break"></div>
-      <h2 class="h-section print-title">Full checklist (QA view)</h2>
-      ${hidden ? `<p class="muted">${hidden} checks not run or not applicable are left out; see the JSON or CSV export.</p>` : ''}
-      ${groupedHtml(shown, 'qa', scanId, true)}
-      ${manualHtml(shown, 'qa', scanId, true, new Set())}
+    root.innerHTML = `${summaryCardHtml(rec, true)}${fixFirstHtml(rec, true)}
+      <div class="rp-page-break"></div>
+      ${areasHtml(rec, true)}
+      ${printChecklistHtml(results, scanId)}
+      ${manualHtml(results.filter((r) => !SKIPPED.has(r.status)), 'qa', scanId, true, new Set())}
       ${devicesHtml(rec, true)}
       ${pagesHtml(rec, true)}`;
     return fillChanges(root, rec);
   }
 
   const view = VIEWS.some((v) => v.key === opts.view) ? opts.view : 'pm';
-  const tabs = VIEWS.map((v) => `<button type="button" role="tab" id="tab-${v.key}" aria-controls="panel" aria-selected="${v.key === view}" tabindex="${v.key === view ? 0 : -1}" data-view="${v.key}">${esc(v.label)}<span>${esc(v.hint)}</span></button>`).join('');
+  const ticks = loadTicks(scanId);
+  const tabs = VIEWS.map((v) => `<button type="button" role="tab" id="tab-${v.key}" aria-controls="panel" aria-selected="${v.key === view}" tabindex="${v.key === view ? 0 : -1}" data-view="${v.key}">${esc(v.label)}</button>`).join('');
 
   let body;
-  if (view === 'pm') body = pmHtml(rec);
-  else {
-    body = `${view === 'dev' ? devExtrasHtml(rec) : ''}
-      <section aria-labelledby="all-h"><h2 id="all-h" class="h-section">All checks</h2>
-      ${filtersHtml(results)}
-      ${view === 'dev' ? '<p class="btns"><button type="button" class="btn small" data-action="expand">Open all technical details</button> <button type="button" class="btn small" data-action="collapse">Close all</button></p>' : ''}
-      <div data-slot="list"></div>
-      <div data-slot="manual"></div></section>`;
+  if (view === 'pm') {
+    body = `${fixFirstHtml(rec, false)}${areasHtml(rec, false)}
+      <p class="rp-cta"><button type="button" class="rp-btn" data-goto="qa">See all ${results.filter((r) => !SKIPPED.has(r.status)).length} checks in the QA checklist ${icon('arrow')}</button></p>`;
+  } else {
+    body = `${view === 'dev' ? detectionHtml(rec) : ''}${checklistHtml(results)}`;
   }
 
-  root.innerHTML = `${headerHtml(rec, false)}${categoriesHtml(rec)}
-    <div class="view-tabs" role="tablist" aria-label="Report view">${tabs}</div>
-    <div id="panel" role="tabpanel" aria-labelledby="tab-${view}" class="panel">${body}</div>
+  root.innerHTML = `${summaryCardHtml(rec, false)}
+    <div class="rp-viewbar">
+      <div class="rp-seg" role="tablist" aria-label="Report view">${tabs}</div>
+      <p class="rp-muted rp-small rp-viewhint">${view === 'pm' ? 'The short version for everyone.' : view === 'qa' ? 'Every check, with hand checks to tick off.' : 'Adds check IDs, rules, selectors and raw data.'}</p>
+    </div>
+    <div id="panel" role="tabpanel" aria-labelledby="tab-${view}" class="rp-panel">${body}</div>
     ${devicesHtml(rec, false)}
     ${pagesHtml(rec, false)}`;
 
-  // view tabs (arrow keys move between tabs)
+  // view tabs: click, or arrow keys move between them
   const tabEls = [...root.querySelectorAll('[role="tab"]')];
   tabEls.forEach((t, i) => {
-    t.addEventListener('click', () => opts.onView?.(t.dataset.view));
+    t.addEventListener('click', () => { if (t.dataset.view !== view) opts.onView?.(t.dataset.view); });
     t.addEventListener('keydown', (e) => {
-      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (!d) return;
+      let next = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = tabEls[(i + 1) % tabEls.length];
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = tabEls[(i - 1 + tabEls.length) % tabEls.length];
+      else if (e.key === 'Home') next = tabEls[0];
+      else if (e.key === 'End') next = tabEls[tabEls.length - 1];
+      if (!next) return;
       e.preventDefault();
-      const next = tabEls[(i + d + tabEls.length) % tabEls.length];
       next.focus();
       opts.onView?.(next.dataset.view, true);
     });
   });
 
+  // fill a card / row body the first time it is opened (keeps the page light)
+  const fill = (det) => {
+    const slot = det.querySelector(':scope > [data-slot="body"]');
+    if (!slot || slot.dataset.filled) return;
+    const r = results[Number(det.dataset.ri)];
+    if (!r) return;
+    slot.innerHTML = detailBody(r, view === 'dev' ? 'dev' : 'qa', scanId, { withMessage: false, withGoal: det.dataset.kind === 'fix' });
+    slot.dataset.filled = '1';
+  };
+  root.addEventListener('toggle', (e) => {
+    const det = e.target;
+    if (det instanceof HTMLDetailsElement && det.open && det.dataset.ri !== undefined) fill(det);
+  }, true);
+
   root.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-lightbox],[data-action]');
-    if (!t) return;
-    if (t.dataset.lightbox) opts.openLightbox?.(t.dataset.lightbox, t.dataset.caption, t);
-    else if (t.dataset.action === 'rescan') opts.onRescan?.(t);
-    else if (t.dataset.action === 'expand' || t.dataset.action === 'collapse') {
-      root.querySelectorAll('details.tech').forEach((d) => { d.open = t.dataset.action === 'expand'; });
+    const t = e.target.closest('[data-lightbox],[data-action],[data-jump],[data-goto]');
+    if (!t || !root.contains(t)) return;
+    if (t.dataset.lightbox) { e.preventDefault(); opts.openLightbox?.(t.dataset.lightbox, t.dataset.caption, t); return; }
+    if (t.dataset.goto) { opts.onView?.(t.dataset.goto); return; }
+    if (t.dataset.jump) { pendingJump = t.dataset.jump; opts.onView?.('qa'); return; }
+    const a = t.dataset.action;
+    if (a === 'rescan') opts.onRescan?.(t);
+    else if (a === 'more-issues') {
+      const more = root.querySelector('#fix-more');
+      const open = t.getAttribute('aria-expanded') !== 'true';
+      more.hidden = !open;
+      t.setAttribute('aria-expanded', String(open));
+      t.textContent = open ? 'Show fewer issues' : `Show ${plural(more.children.length, 'more issue')}`;
     }
   });
+
   root.addEventListener('change', (e) => {
     const k = e.target.dataset?.tick;
     if (!k) return;
     if (e.target.checked) ticks.add(k); else ticks.delete(k);
     try { localStorage.setItem(ticksKey(scanId), JSON.stringify([...ticks])); } catch { /* storage full / blocked */ }
+    const cnt = root.querySelector('[data-slot="tick-count"]');
+    if (cnt) {
+      const boxes = [...root.querySelectorAll('[data-tick]')];
+      cnt.textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length} done`;
+    }
   });
 
   if (view !== 'pm') {
-    const f = { q: '', status: '', severity: '', fixBy: '', who: '', showHidden: false };
+    const f = { q: '', status: '', showSkipped: false };
     const list = root.querySelector('[data-slot="list"]');
     const manual = root.querySelector('[data-slot="manual"]');
     const count = root.querySelector('[data-slot="count"]');
     const draw = () => {
       const shown = filterResults(results, f);
-      list.innerHTML = groupedHtml(shown, view, scanId, false);
-      manual.innerHTML = manualHtml(shown, view, scanId, false, ticks);
-      if (view === 'dev') list.querySelectorAll('details.tech').forEach((d) => { d.open = false; });
-      count.textContent = `Showing ${shown.length} of ${results.length} checks.`;
+      const narrowed = !!(f.q.trim() || f.status);
+      list.innerHTML = f.status === 'manual' ? '' : groupsHtml(shown, results, view, narrowed);
+      manual.innerHTML = (!f.status || f.status === 'manual') ? manualHtml(shown, view, scanId, false, ticks) : '';
+      const auto = shown.filter((r) => r.status !== 'manual').length;
+      const hand = shown.length - auto;
+      count.textContent = f.status === 'manual' ? `Showing ${plural(hand, 'hand check')}.`
+        : `Showing ${plural(auto, 'check')}${hand && !f.status ? ` and ${plural(hand, 'hand check')}` : ''}.`;
     };
-    const bind = (id, key, ev = 'change', val = (el) => el.value) => {
-      const el = root.querySelector(`#${id}`);
-      el.addEventListener(ev, () => { f[key] = val(el); draw(); });
+    root.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
+      f.status = b.dataset.filter;
+      root.querySelectorAll('[data-filter]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      draw();
+    }));
+    let qTimer;
+    root.querySelector('#f-q').addEventListener('input', (e) => {
+      clearTimeout(qTimer);
+      qTimer = setTimeout(() => { f.q = e.target.value; draw(); }, 150);
+    });
+    const skipBtn = root.querySelector('[data-action="skipped"]');
+    skipBtn?.addEventListener('click', () => {
+      f.showSkipped = !f.showSkipped;
+      skipBtn.setAttribute('aria-pressed', String(f.showSkipped));
+      const n = results.filter((r) => SKIPPED.has(r.status)).length;
+      skipBtn.textContent = f.showSkipped ? `Hide ${plural(n, 'skipped check')}` : `Show ${plural(n, 'skipped check')}`;
+      draw();
+    });
+    const setAll = (open) => {
+      list.querySelectorAll('details[data-group]').forEach((d) => { d.open = open; });
+      if (view === 'dev' || !open) list.querySelectorAll('details[data-kind="row"]').forEach((d) => { d.open = open; });
     };
-    bind('f-q', 'q', 'input');
-    bind('f-status', 'status');
-    bind('f-sev', 'severity');
-    bind('f-fix', 'fixBy');
-    bind('f-who', 'who');
-    bind('f-hidden', 'showHidden', 'change', (el) => el.checked);
+    root.querySelector('[data-action="expand"]').addEventListener('click', () => setAll(true));
+    root.querySelector('[data-action="collapse"]').addEventListener('click', () => setAll(false));
     draw();
+
+    if (pendingJump) {
+      const key = pendingJump;
+      pendingJump = null;
+      const det = list.querySelector(`details[data-group="${CSS.escape(key)}"]`);
+      if (det) {
+        det.open = true;
+        // after app.js restores the scroll position and focuses the tab
+        setTimeout(() => {
+          det.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          det.querySelector('summary')?.focus({ preventScroll: true });
+        }, 60);
+      }
+    }
   } else {
-    fillChanges(root, rec);
+    pendingJump = null;
   }
+  fillChanges(root, rec);
   return Promise.resolve();
 }
