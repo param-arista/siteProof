@@ -281,6 +281,16 @@ header.top h1{margin:0;font-size:26px;line-height:1.2;letter-spacing:-.01em}
 header.top p.lead{margin:4px 0 0;color:#e6ebff;font-size:15.5px;max-width:640px}
 .scan{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:999px;background:#fff;color:var(--navy);font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(10,20,60,.25)}
 .scan:hover{background:#eef2ff}
+.checkbox-form{margin-top:22px;padding:20px;border-radius:16px;background:#fff;color:var(--ink);box-shadow:0 8px 28px rgba(10,20,60,.28)}
+.ck-label{display:block;font-size:19px;font-weight:800;color:var(--navy);margin-bottom:10px}
+.ck-row{display:flex;gap:10px;flex-wrap:wrap}
+.ck-row input{flex:1 1 260px;min-width:0;min-height:54px;padding:0 16px;font-size:17px;border:2px solid #b9c2d3;border-radius:12px;color:var(--ink)}
+.ck-row input:focus{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.ck-btn{flex:0 0 auto;min-height:54px;padding:0 26px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:17px;font-weight:800;cursor:pointer}
+.ck-btn:hover{background:#2846b8}.ck-btn:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+.ck-err{margin:8px 0 0;color:var(--c);font-weight:700;font-size:15px}.ck-err:empty{display:none}
+.ck-note{margin:8px 0 0;color:var(--muted);font-size:14px}
+@media (max-width:560px){.ck-btn{flex:1 1 100%}}
 .soon{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:999px;background:rgba(255,255,255,.12);border:1px dashed rgba(255,255,255,.55);color:#eef1ff;font-size:14px;font-weight:600}
 .soon i{width:8px;height:8px;border-radius:50%;background:#ffd36b}
 @media(max-width:599px){header.top{padding-top:20px}.brand-l{align-items:flex-start}.logo{width:36px;height:36px;border-radius:10px}.logo svg{width:20px;height:20px}header.top h1{font-size:23px}header.top p.lead{font-size:15px}.chips .chips-l{flex-basis:100%}.tabs button{font-size:13.5px}}
@@ -432,7 +442,7 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:30px 20px}
 .print-only{display:none}
 @media print{
   body{background:#fff}
-  .toolbar,nav.toc,.qa,.tabs,.tabs-h,.guide,.scan,.soon,.skip,details.menu{display:none!important}
+  .toolbar,nav.toc,.qa,.tabs,.tabs-h,.guide,.scan,.soon,.checkbox-form,.skip,details.menu{display:none!important}
   .print-only{display:block}
   header.top{padding:12px 0;background:none;color:var(--ink)}header.top p.lead{color:var(--muted)}
   .logo{display:none}.stats{margin-top:0}
@@ -448,10 +458,18 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:30px 20px}
     <div class="brand-l">
       <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span>
       <div><h1>SiteProof QA checklist</h1>
-      <p class="lead">Every check SiteProof runs on a website, in plain words — and what to have ready for each platform. This page doesn't scan sites; scans run in the SiteProof app.</p></div>
+      <p class="lead">Paste a website address to check it, or browse every check SiteProof runs below.</p></div>
     </div>
-    <div id="scancta"><span class="soon"><i aria-hidden="true"></i>Scanner app coming soon</span></div>
   </div>
+  <form class="checkbox-form" id="checkForm" novalidate>
+    <label for="checkUrl" class="ck-label">Check a website</label>
+    <div class="ck-row">
+      <input id="checkUrl" type="url" inputmode="url" autocomplete="url" placeholder="e.g. https://yourstore.com" required aria-describedby="checkNote checkErr">
+      <button type="submit" class="ck-btn">Check site <span aria-hidden="true">→</span></button>
+    </div>
+    <p id="checkErr" class="ck-err" role="alert"></p>
+    <p id="checkNote" class="ck-note"></p>
+  </form>
 </div></header>
 <main class="wrap" id="main">
   <div class="stats" id="stats"></div>
@@ -538,8 +556,10 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:30px 20px}
 <footer>Generated from QA-CHECKLIST.md by build_html.py — edit the markdown, then re-run the script. QA marks are saved in this browser only.</footer>
 
 <script>
-/* Link to the SiteProof scanner app. Empty = "coming soon"; set it to e.g. 'https://scan.example.com'. */
+/* The SiteProof scanner app. Empty = the scanner running on this computer (npm start in app/).
+   Set it to the online address (e.g. 'https://siteproof.onrender.com') once it is deployed. */
 const APP_URL = '';
+const SCANNER = APP_URL || 'http://127.0.0.1:4310';
 
 const SECTIONS = __SECTIONS__;
 const CHECKS = __CHECKS__;
@@ -557,9 +577,22 @@ const EFFORT_NAME = {Quick:'Quick fix',Medium:'Medium effort',Big:'Big job'};
 const tokens = a => a.split(/[,\s]+/).filter(Boolean);
 const quick = {crit:false, anyone:false, person:false};
 
-if(APP_URL){
-  $('#scancta').innerHTML = `<a class="scan" href="${esc(APP_URL)}" target="_blank" rel="noopener">Scan a website <span aria-hidden="true">→</span><span class="sr">(opens in a new tab)</span></a>`;
-}
+$('#checkNote').textContent = APP_URL
+  ? 'The check opens in a new tab and takes 1–6 minutes.'
+  : 'The check opens in a new tab and takes 1–6 minutes. For now the scanner runs on the SiteProof computer (start it with npm start in the app folder).';
+$('#checkForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const input = $('#checkUrl'), err = $('#checkErr');
+  let v = input.value.trim();
+  if(v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+  if(!looksLikeUrl(v)){
+    err.textContent = v ? 'That doesn\u2019t look like a website address. Try something like https://yourstore.com' : 'Type a website address first.';
+    input.setAttribute('aria-invalid','true'); input.focus(); return;
+  }
+  err.textContent = ''; input.removeAttribute('aria-invalid');
+  window.open(`${SCANNER}/?url=${encodeURIComponent(v)}&start=1`, '_blank', 'noopener');
+});
+$('#checkUrl').addEventListener('input', () => { $('#checkErr').textContent = ''; $('#checkUrl').removeAttribute('aria-invalid'); });
 
 function applies(c, plat){
   if(!plat) return true;
@@ -571,9 +604,7 @@ function urlHint(){
   const v = $('#q').value.trim(), box = $('#urlhint');
   if(!looksLikeUrl(v)){ box.hidden = true; return; }
   const site = esc(v);
-  box.innerHTML = APP_URL
-    ? `This box only searches the checklist. To check <b>${site}</b>, <a href="${esc(APP_URL)}/?url=${encodeURIComponent(v)}" target="_blank" rel="noopener">open the SiteProof scanner →</a>`
-    : `This box only searches the checklist — it doesn't scan sites. To check <b>${site}</b>, use the SiteProof scanner app — ask the team for its link.`;
+  box.innerHTML = `This box only searches the checklist. To check <b>${site}</b>, <a href="${esc(SCANNER)}/?url=${encodeURIComponent(v)}&start=1" target="_blank" rel="noopener">start the check →</a> or use the <b>Check a website</b> box at the top.`;
   box.hidden = false;
 }
 function matches(c){

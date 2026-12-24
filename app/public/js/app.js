@@ -216,6 +216,11 @@ async function renderHome() {
       btn.disabled = false; btn.innerHTML = `Check site ${icon('arrow', 20)}`; urlEl.focus();
     }
   });
+  // opened from the checklist's "Check a website" box (?url=…&start=1): start straight away
+  if (preset && new URLSearchParams(location.search).get('start') === '1') {
+    history.replaceState(null, '', location.pathname);
+    form.requestSubmit();
+  }
 
   const recentSlot = main.querySelector('[data-slot="recent"]');
   try {
