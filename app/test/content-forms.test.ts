@@ -263,3 +263,15 @@ describe('detectBuilder ignores visible text', () => {
     expect(detectBuilder({ action: '', attrs: '', html: '<div class="woocommerce-product-search"><input></div>' })).toBe('WooCommerce');
   });
 });
+
+describe('classifyForm: sign-up boxes', () => {
+  it('a phone box with a dial-code picker is a sign-up, not a contact form', async () => {
+    const { classifyForm } = await import('../src/checks/lib/forms-rules.js');
+    const base = { id: '', label: 'Phone', labelSource: 'label' as const, placeholder: '', required: false, visiblyRequired: false, autocomplete: 'tel-national', hiddenTrap: false };
+    const fields = [
+      { ...base, tag: 'select', type: 'select', name: 'country', label: 'Country code' },
+      { ...base, tag: 'input', type: 'tel', name: 'phone' },
+    ];
+    expect(classifyForm({ action: 'https://x.test/#', attrs: 'id="WndrSms"', fields, submitText: 'Sign up', text: 'Get texts contact[phone]' })).toBe('newsletter');
+  });
+});

@@ -6,7 +6,7 @@
  */
 import { blocked, clip, fail, info, manual, na, pass, plural, warn } from '../core/result.js';
 import type { CheckModule, CheckResult, Evidence, ScanContext } from '../core/types.js';
-import {
+import { isScriptSubmitted,
   FORM_TYPE_LABELS, collectsPersonalData, dedupeForms, destinationOf, extractForms, fieldName,
   inputTypeProblems, isEmailField, isValidationCandidate, requiredProblems, unlabeledFields, visibleFields,
   type ParsedForm,
@@ -129,13 +129,28 @@ function form07(forms: Form[], ctx: ScanContext): CheckResult {
   const shopify = ctx.detection.platform === 'shopify';
   const ev: Evidence[] = [];
   const unprotected: Form[] = [];
+  const scripted: Form[] = [];
+  // the same header / footer form on every page counts once
+  const seen = new Set<string>();
   for (const f of pub) {
+    const key = `${f.id || f.selector}|${f.type}|${f.builder}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const platform = shopify && /Shopify/.test(f.builder);
-    const how = f.hasCaptcha ?? (f.hasHoneypot ? 'honeypot' : platform ? "Shopify's built-in bot protection" : null);
-    if (!how) unprotected.push(f);
-    ev.push({ url: f.pageUrl, detail: `${where(f)}: ${how ? `protected by ${how}` : 'no captcha or honeypot found'}`, selector: sel(f) });
+    const how = f.hasCaptcha ?? (f.hasHoneypot ? 'honeypot' : platform ? "Shopify's built-in bot protection (hCaptcha when needed)" : null);
+    if (how) { ev.push({ url: f.pageUrl, detail: `${where(f)}: protected by ${how}`, selector: sel(f) }); continue; }
+    if (isScriptSubmitted(f)) {
+      scripted.push(f);
+      ev.push({ url: f.pageUrl, detail: `${where(f)}: sent by a script, not by the page — check the service behind it has bot protection`, selector: sel(f) });
+      continue;
+    }
+    unprotected.push(f);
+    ev.push({ url: f.pageUrl, detail: `${where(f)}: no captcha or honeypot found`, selector: sel(f) });
   }
-  const data = { forms: pub.map((f) => ({ page: f.pageUrl, type: f.type, captcha: f.hasCaptcha, honeypot: f.hasHoneypot })) };
+  const data = { forms: pub.map((f) => ({ page: f.pageUrl, type: f.type, captcha: f.hasCaptcha, honeypot: f.hasHoneypot, scriptSubmitted: isScriptSubmitted(f) })) };
+  if (!unprotected.length && scripted.length) {
+    return { ...manual('FORM-07', `${plural(scripted.length, 'form')} ${scripted.length === 1 ? 'is' : 'are'} sent by a script (e.g. an SMS or email sign-up service); check that service blocks bots. The other forms are protected.`, ev), data };
+  }
   if (unprotected.length) return fail('FORM-07', `${plural(unprotected.length, 'public form')} ${unprotected.length === 1 ? 'has' : 'have'} no spam protection (captcha or honeypot).`, [...ev.filter((e) => /no captcha/.test(e.detail)), ...ev.filter((e) => !/no captcha/.test(e.detail))], data);
   return pass('FORM-07', `All ${plural(pub.length, 'public form')} have spam protection.`, ev, data);
 }

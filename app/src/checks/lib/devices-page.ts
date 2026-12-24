@@ -335,11 +335,54 @@ function countVisibleLinks(): number {
   }).length;
 }
 
+/**
+ * Closes pop-ups a visitor would close first (newsletter / Klaviyo / Privy / cookie banners), so the
+ * menu test taps the menu and not the pop-up. Returns how many were closed. Never submits anything.
+ */
+const POPUP_CLOSE = [
+  '.klaviyo-close-form', '[class*="kl-private"] button[aria-label*="close" i]', 'button.needsclick[aria-label*="close" i]',
+  '[role=dialog] [aria-label*="close" i]', '[aria-modal=true] [aria-label*="close" i]', '[role=dialog] button[class*="close" i]',
+  '[class*="popup" i] [aria-label*="close" i]', '[class*="modal" i] [aria-label*="close" i]', '[id*="popup" i] [class*="close" i]',
+  '[class*="newsletter" i] [class*="close" i]', '#onetrust-accept-btn-handler', '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
+  '.cc-allow', '.cc-dismiss', '[aria-label="Accept cookies" i]',
+];
+const POPUP_TEXT = /^(accept( all)?( cookies)?|allow( all)?|got it|ok(ay)?|i agree|agree|close|no,? thanks|not now|maybe later|×|✕|x)$/i;
+
+async function dismissPopups(page: Page): Promise<number> {
+  let closed = 0;
+  for (let round = 0; round < 3; round++) {
+    await page.keyboard.press('Escape').catch(() => {});
+    const hit = await page.evaluate(({ sels, text }) => {
+      const re = new RegExp(text.source, text.flags);
+      const isShown = (el: Element) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 4 && r.height > 4 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05; };
+      const overlay = (el: Element) => { for (let n: Element | null = el; n; n = n.parentElement) { const cs = getComputedStyle(n); if ((cs.position === 'fixed' || cs.position === 'sticky') && Number(cs.zIndex || 0) >= 1) return true; if (n.matches('[role=dialog],[aria-modal=true]')) return true; } return false; };
+      for (const sel of sels) for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+        if (isShown(el) && overlay(el) && !el.closest('form[action]:not([action="#"])')) { el.setAttribute('data-sp-close', '1'); return true; }
+      }
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>('button, [role=button], a[href="#"], a:not([href])'))) {
+        const t = (el.innerText || el.getAttribute('aria-label') || '').trim();
+        if (t.length <= 20 && re.test(t) && isShown(el) && overlay(el) && el.getAttribute('type') !== 'submit') { el.setAttribute('data-sp-close', '1'); return true; }
+      }
+      return false;
+    }, { sels: POPUP_CLOSE, text: { source: POPUP_TEXT.source, flags: POPUP_TEXT.flags } }).catch(() => false);
+    if (!hit) break;
+    await page.locator('[data-sp-close]').first().click({ timeout: 2000, noWaitAfter: true }).catch(() => {});
+    await page.evaluate(() => document.querySelectorAll('[data-sp-close]').forEach((e) => e.removeAttribute('data-sp-close'))).catch(() => {});
+    await page.waitForTimeout(500);
+    closed++;
+  }
+  return closed;
+}
+
 async function menuTest(page: Page, combo: Combo, desktopNav: ProbeOut['desktopNav']): Promise<ComboRun['nav']> {
   if (combo.form === 'desktop') {
     if (!desktopNav.found) return { ok: null, detail: 'No header navigation found' };
     if (!desktopNav.visible) return { ok: false, detail: 'The header menu links are hidden on desktop' };
     if (desktopNav.clickable / desktopNav.visible < 0.8) return { ok: false, detail: `Menu links can't be clicked — ${desktopNav.blocked.join('; ')}` };
+    return { ok: true, detail: `${desktopNav.visible} menu links visible and clickable` };
+  }
+  // tablets often show the full desktop menu: if its links are there and clickable, that's the menu
+  if (combo.form === 'tablet' && desktopNav.visible >= 3 && desktopNav.clickable / desktopNav.visible >= 0.8) {
     return { ok: true, detail: `${desktopNav.visible} menu links visible and clickable` };
   }
   const t = await page.evaluate(findToggle);
@@ -489,7 +532,17 @@ export async function runCombo(browser: Browser, job: ComboJob, ctx: { origin: s
       run.fixed = p.fixed;
       run.covered = p.covered;
     }
-    run.nav = await menuTest(page, combo, p.desktopNav).catch((e) => ({ ok: null, detail: `Menu test failed: ${(e as Error).message.split('\n')[0]}` }));
+    // a visitor closes the newsletter / cookie pop-up first; RES-08 above already recorded it
+    const closed = await dismissPopups(page);
+    const nav = closed && combo.form !== 'phone'
+      ? (await page.evaluate(probe, { phone: false, mobile: combo.mobile, desktop: true, origin: ctx.origin } satisfies ProbeArgs)).desktopNav
+      : p.desktopNav;
+    run.nav = await menuTest(page, combo, nav).catch((e) => ({ ok: null, detail: `Menu test failed: ${(e as Error).message.split('\n')[0]}` }));
+    if (closed && run.nav.ok) run.nav = { ...run.nav, detail: `${run.nav.detail} (after closing ${closed === 1 ? 'a pop-up' : `${closed} pop-ups`})` };
+    if (run.nav.ok === false && run.nav.coveredBy) {
+      // still covered after closing pop-ups: we can't tell if the menu works, a person must check
+      run.nav = { ok: null, detail: `A pop-up or banner (${run.nav.coveredBy}) covers the menu button and couldn't be closed automatically — check the menu by hand` };
+    }
     if (combo.linkTest) {
       // a menu opened by the test would cover the page: start from a fresh load
       if (combo.form !== 'desktop' && /via |covered|tap/.test(run.nav.detail)) await page.goto(url, { waitUntil: 'load', timeout: 20000 }).catch(() => {});

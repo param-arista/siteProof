@@ -148,12 +148,32 @@ export function classifyForm(info: { action: string; attrs: string; fields: Form
     if (!visible.some(isEmailField)) return 'search';
   }
   const hasMessage = visible.some((f) => f.tag === 'textarea');
+  // one phone or email box and nothing else = a newsletter / SMS sign-up, even if field names say "contact[...]"
+  // (a country / dial-code picker beside the box doesn't count)
+  const boxes = textual.filter((f) => f.tag !== 'select');
+  if (!hasMessage && boxes.length === 1 && (isEmailField(boxes[0]) || isPhoneField(boxes[0]))) return 'newsletter';
   if (!hasMessage && visible.some(isEmailField) && textual.length <= 3 && has(/subscribe|newsletter|sign ?up|list-manage|klaviyo|mailchimp|contact\[tags\]|newsletter\/subscriber|updates|join/)) return 'newsletter';
   if (hasMessage && (visible.some(isEmailField) || visible.some(isPhoneField) || visible.some(isNameField))) return 'contact';
   if (has(/contact|enquir|inquir|get in touch|quote|form_type=contact|wpcf7|message/) && (visible.some(isEmailField) || visible.some(isPhoneField))) return 'contact';
   if (!hasMessage && visible.some(isEmailField) && textual.length === 1) return 'newsletter';
   if (has(/register|sign ?up|create (an )?account/)) return 'registration';
   return 'other';
+}
+
+/**
+ * The form never posts itself: action "#" / javascript:, onsubmit="return false", or a group of
+ * fields with no <form>. A script sends the data (usually to a service such as Klaviyo or
+ * Attentive, which run their own bot checks), so the page alone can't show its spam protection. Pure.
+ */
+export function isScriptSubmitted(f: Pick<ParsedForm, 'action' | 'pageUrl' | 'formLike' | 'snippet'>): boolean {
+  if (f.formLike) return true;
+  if (/onsubmit\s*=\s*["']\s*return\s+false/i.test(f.snippet)) return true;
+  const a = (f.action || '').trim();
+  if (!a || /^javascript:/i.test(a)) return true;
+  try {
+    const u = new URL(a, f.pageUrl), p = new URL(f.pageUrl);
+    return u.href.endsWith('#') && u.origin + u.pathname === p.origin + p.pathname;
+  } catch { return false; }
 }
 
 /** Which form plugin / builder made this form. */
