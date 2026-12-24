@@ -342,6 +342,23 @@ function storeSignals(html: string, parts = splitHtml(html)): string[] {
   return out;
 }
 
+/**
+ * The Shopify store's own address (name.myshopify.com), read from the page:
+ * Shopify.shop, the shop JSON, app script URLs (?shop=…) or the host itself.
+ * QA pastes the live domain; this finds the .myshopify.com address for them.
+ */
+export function shopifyStoreAddress(html: string, host = ''): string | undefined {
+  if (/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(host)) return host.toLowerCase();
+  const text = html.replace(/\\\//g, '/');
+  const strong =
+    /Shopify\.shop\s*=\s*["']([a-z0-9][a-z0-9-]*\.myshopify\.com)["']/i.exec(text)?.[1] ??
+    /["'](?:myshopify_domain|permanent_domain|shop|shopDomain|shop_domain)["']\s*:\s*["']([a-z0-9][a-z0-9-]*\.myshopify\.com)["']/i.exec(text)?.[1] ??
+    /[?&](?:amp;)?shop=([a-z0-9][a-z0-9-]*\.myshopify\.com)/i.exec(text)?.[1];
+  if (strong) return strong.toLowerCase();
+  const all = captureAll(text, /\b([a-z0-9][a-z0-9-]*\.myshopify\.com)\b/gi).map((x) => x.toLowerCase());
+  return byFrequency(all)[0];
+}
+
 export function detectPlatform(home: HttpResponse): Detection {
   const html = home.body ?? '';
   const headers = home.headers ?? {};
@@ -449,7 +466,10 @@ export function detectPlatform(home: HttpResponse): Detection {
   const env = environmentOf(home, host, html);
   if (env.signal) signals.push(`environment: ${env.signal}`);
 
-  return { platform, version, theme, plugins, frontEnd, hosting, isStore, environment: env.env, signals };
+  const storeAddress = platform === 'shopify' ? shopifyStoreAddress(html, host) : undefined;
+  if (storeAddress) signals.push(`shopify: store address ${storeAddress}`);
+
+  return { platform, version, theme, storeAddress, plugins, frontEnd, hosting, isStore, environment: env.env, signals };
 }
 
 /** Friendly platform names for messages. */

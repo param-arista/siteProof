@@ -253,6 +253,7 @@ function summaryCardHtml(rec, print) {
   const badges = [
     d.platform ? `<li class="rp-badge rp-badge-platform">${esc(platformName(d.platform) + (d.version ? ` ${d.version}` : ''))}</li>` : '',
     d.theme ? `<li class="rp-badge"><span class="rp-chip-k">Theme</span> ${esc(d.theme)}</li>` : '',
+    d.storeAddress && d.storeAddress !== host ? `<li class="rp-badge"><span class="rp-chip-k">Store</span> ${esc(d.storeAddress)}</li>` : '',
     ENVIRONMENT[d.environment] ? `<li class="rp-badge">${esc(ENVIRONMENT[d.environment])}</li>` : '',
     d.isStore ? '<li class="rp-badge">Online store</li>' : '',
   ].filter(Boolean).join('');
@@ -488,6 +489,7 @@ function detectionHtml(rec) {
     <dl class="rp-kv">
       <dt>Platform</dt><dd><code>${esc(d.platform ?? '—')}</code>${d.version ? ` <code>${esc(d.version)}</code>` : ''}</dd>
       <dt>Theme</dt><dd>${esc(d.theme ?? '—')}</dd>
+      ${d.storeAddress ? `<dt>Store address</dt><dd><code>${esc(d.storeAddress)}</code></dd>` : ''}
       <dt>Environment</dt><dd><code>${esc(d.environment ?? '—')}</code></dd>
       ${list('Plugins / apps', d.plugins)}${list('Front end', d.frontEnd)}${list('Hosting', d.hosting)}${list('Signals', d.signals)}
       <dt>Scan ID</dt><dd><code>${esc(rec.id)}</code></dd>

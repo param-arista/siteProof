@@ -13,3 +13,16 @@ describe('botWall', () => {
     expect(botWall({ status: 403, headers: {}, body: 'Forbidden' })).toBeNull();
   });
 });
+
+describe('shopifyStoreAddress', () => {
+  it('reads Shopify.shop from a custom-domain page', async () => {
+    const { shopifyStoreAddress } = await import('../src/core/detect.js');
+    expect(shopifyStoreAddress('<script>var Shopify = Shopify || {};\nShopify.shop = "8thwndr.myshopify.com";</script>', '8thwndr.com')).toBe('8thwndr.myshopify.com');
+  });
+  it('reads it from an app script URL or the host itself', async () => {
+    const { shopifyStoreAddress } = await import('../src/core/detect.js');
+    expect(shopifyStoreAddress('<script src="https://app.example/x.js?shop=my-store.myshopify.com"></script>', 'shop.example.com')).toBe('my-store.myshopify.com');
+    expect(shopifyStoreAddress('', 'Demo-1.myshopify.com')).toBe('demo-1.myshopify.com');
+    expect(shopifyStoreAddress('<p>no store here</p>', 'example.com')).toBeUndefined();
+  });
+});

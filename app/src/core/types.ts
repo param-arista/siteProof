@@ -163,6 +163,8 @@ export interface Detection {
   /** Version if found ("6.4.2"), else undefined. */
   version?: string;
   theme?: string;
+  /** Shopify only: the store's own name.myshopify.com address, read from the page (QA pastes the live domain). */
+  storeAddress?: string;
   plugins: string[]; // plugins / apps / modules seen
   frontEnd: string[]; // "Next.js", "React", "jQuery 3.6.0"…
   hosting: string[]; // "Cloudflare", "Vercel"…
@@ -175,7 +177,7 @@ export interface Detection {
 /** What SiteProof needs from QA before it can scan. */
 export type AccessNeed =
   | { kind: 'basic'; realm?: string; message: string }
-  | { kind: 'password'; platform: Platform; message: string; passwordUrl?: string }
+  | { kind: 'password'; platform: Platform; message: string; passwordUrl?: string; storeAddress?: string }
   | { kind: 'bypass'; message: string };
 
 /** Credentials QA gave (kept only in the encrypted cookie + memory for the scan). */

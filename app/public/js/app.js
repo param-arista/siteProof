@@ -363,7 +363,7 @@ function accessHtml(rec) {
   } else if (a.kind === 'password') {
     title = known ? `This ${esc(name)} ${isStore ? 'store' : 'site'} is password-protected` : 'This site is password-protected';
     const where = PASSWORD_HELP[platform] ?? 'Ask the developer or site owner for the site password.';
-    help = `<h2>Where to find the password</h2><p>${esc(where)}</p>${a.passwordUrl ? `<p class="muted small">Password page: ${esc(a.passwordUrl)}</p>` : ''}`;
+    help = `<h2>Where to find the password</h2><p>${esc(where)}</p>${a.storeAddress ? `<p class="muted small">Store found: <strong>${esc(a.storeAddress)}</strong> (you don't need to type this).</p>` : ''}${a.passwordUrl ? `<p class="muted small">Password page: ${esc(a.passwordUrl)}</p>` : ''}`;
     fields = passwordField('a-site', 'site', known ? `${esc(name)} ${platform === 'shopify' ? 'store' : 'site'} password` : 'Site password');
   } else {
     title = 'This site is hidden behind a coming-soon page';

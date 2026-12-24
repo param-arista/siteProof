@@ -8,7 +8,9 @@
  * real browser (like a visitor), confirms the site opened, and returns the
  * origin's cookies as a header to send on every later request.
  */
-import { PLATFORM_NAMES, lockedPage, maintenancePage } from './detect.js';
+import { PLATFORM_NAMES, lockedPage, maintenancePage, shopifyStoreAddress } from './detect.js';
+
+const hostOf = (u: string): string => { try { return new URL(u).hostname; } catch { return ''; } };
 import type { AccessNeed, AccessSecrets, BrowserHandle, Detection, HttpResponse, Platform } from './types.js';
 
 export function basicRealm(header: string | undefined): string | undefined {
@@ -35,7 +37,8 @@ export function accessNeeded(homeRaw: HttpResponse, home: HttpResponse, detectio
     const message = secrets.sitePassword && secrets.cookieHeader
       ? "That password didn't unlock the site. Check it and try again."
       : `This ${name} is behind a password page. Enter the password to scan it.`;
-    return { kind: 'password', platform, message, passwordUrl: home.finalUrl };
+    const storeAddress = platform === 'shopify' ? detection.storeAddress ?? shopifyStoreAddress(home.body ?? '', hostOf(home.finalUrl)) : undefined;
+    return { kind: 'password', platform, message, passwordUrl: home.finalUrl, ...(storeAddress ? { storeAddress } : {}) };
   }
 
   // 3. Coming-soon / maintenance page: ask for the bypass link
