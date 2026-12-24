@@ -9,6 +9,7 @@ Tables whose first column is "ID" become filterable checks; everything else
 import html
 import json
 import re
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -514,5 +515,28 @@ def main():
     print(f"Wrote {OUT.name}: {len(checks)} checks in {sum(1 for s in sections if s['count'])} sections")
 
 
+def write_json(path):
+    """Check metadata for the SiteProof app (app/src/data/checks.json)."""
+    _, _, sections, checks = parse(SRC.read_text(encoding="utf-8"))
+    names = {s["num"]: re.sub(r"<[^>]+>", "", s["name"]) for s in sections}
+    strip = lambda h: html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
+    out = []
+    for c in checks:
+        sev = [p.strip()[0] for p in c["sev"].split("/") if p.strip() and p.strip()[0] in "CHML"]
+        out.append({
+            "id": c["id"], "section": c["section"], "sectionName": names[c["section"]],
+            "sub": strip(c["sub"]), "check": strip(c["check"]), "plain": strip(c["plain"]),
+            "rule": strip(c["rule"]), "wcag": strip(c["wcag"]), "auto": c["auto"],
+            "severity": sev[0] if sev else "I", "applies": [a for a in re.split(r"[,\s]+", c["applies"]) if a],
+            "fixBy": c["fix"], "effort": c["effort"], "whoConfirms": c["who"],
+        })
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"Wrote {path}: {len(out)} checks")
+
+
 if __name__ == "__main__":
-    main()
+    if "--json" in sys.argv:
+        write_json(sys.argv[sys.argv.index("--json") + 1])
+    else:
+        main()
