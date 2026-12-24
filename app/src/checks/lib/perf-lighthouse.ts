@@ -5,7 +5,9 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const RUNNER = fileURLToPath(new URL('./perf-lighthouse-runner.ts', import.meta.url));
+// compiled build (dist/*.js) runs the .js runner with plain node; dev runs the .ts one through tsx
+const COMPILED = import.meta.url.endsWith('.js');
+const RUNNER = fileURLToPath(new URL(`./perf-lighthouse-runner.${COMPILED ? 'js' : 'ts'}`, import.meta.url));
 
 export type FormFactor = 'mobile' | 'desktop';
 
@@ -23,7 +25,7 @@ export interface LhRunOptions {
 export function runLighthouse(opts: LhRunOptions): Promise<Lhr> {
   const { timeoutMs = 120_000, ...job } = opts;
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--import', 'tsx', RUNNER], {
+    const child = spawn(process.execPath, COMPILED ? [RUNNER] : ['--import', 'tsx', RUNNER], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' ') },
     });

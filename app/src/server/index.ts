@@ -15,7 +15,7 @@ import { getScan, listScans, saveScan, scanDir } from '../core/store.js';
 import type { AccessSecrets, ScanOptions } from '../core/types.js';
 import { toCsv, toJson, toPdf } from './exports.js';
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, bodyLimit: 64 * 1024 });
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, bodyLimit: 64 * 1024, trustProxy: config.trustProxy });
 const publicDir = fileURLToPath(new URL('../../public', import.meta.url));
 
 app.register(fastifyStatic, { root: publicDir, index: ['index.html'] });
@@ -48,15 +48,30 @@ function startScan(id: string, secrets: AccessSecrets, options: ScanOptions) {
     const rec = await getScan(id);
     if (!rec) return;
     await runScan(rec, secrets, options, { update: saveScan, log: (m) => app.log.info(m) });
+    // small server: don't keep an idle Chrome around between scans
+    if (config.lowMemory) await closeSharedBrowser().catch(() => {});
   });
 }
 
 const optionsFor = (b: { maxPages?: number; lighthouse?: boolean }): ScanOptions => ({
-  maxPages: b.maxPages ?? 10,
-  lighthouse: b.lighthouse ?? true,
+  maxPages: Math.min(b.maxPages ?? (config.lowMemory ? 5 : 10), config.lowMemory ? 8 : 25),
+  // Lighthouse starts its own Chrome: too much for a small server
+  lighthouse: config.lowMemory ? false : (b.lighthouse ?? true),
 });
 
-app.get('/api/health', async () => ({ ok: true }));
+/** Scans started per visitor IP in the last hour (in memory; resets on restart). */
+const recentScans = new Map<string, number[]>();
+function overLimit(ip: string): boolean {
+  if (!config.scansPerHour) return false;
+  const now = Date.now();
+  const list = (recentScans.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  if (list.length >= config.scansPerHour) { recentScans.set(ip, list); return true; }
+  list.push(now);
+  recentScans.set(ip, list);
+  return false;
+}
+
+app.get('/api/health', async () => ({ ok: true, lowMemory: config.lowMemory, maxPages: config.lowMemory ? 8 : 25 }));
 
 app.get('/api/checks', async () => CHECKS.map((c) => ({ ...c, phase1: isPhase1(c.id) })));
 
@@ -65,6 +80,9 @@ app.get('/api/scans', async () => listScans());
 app.post('/api/scans', async (req, reply) => {
   const parsed = scanBody.safeParse(req.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Enter a website address.' });
+  if (overLimit(req.ip)) {
+    return reply.code(429).send({ error: `You've started ${config.scansPerHour} scans in the last hour. Please wait a little and try again.` });
+  }
   let url: string;
   try { url = normalizeUrl(parsed.data.url); } catch { return reply.code(400).send({ error: "That doesn't look like a website address." }); }
   const rec = newScanRecord(url);

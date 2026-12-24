@@ -14,7 +14,16 @@ export const config = {
   secretIsEphemeral: !env.SITEPROOF_SECRET,
   /** Chrome to drive: CHROME_PATH, else Playwright's own Chromium, else the installed Google Chrome. */
   chromePath: env.CHROME_PATH,
-  maxConcurrentScans: Number(env.SITEPROOF_MAX_SCANS ?? 2),
+  /** Small servers (e.g. 512 MB): one scan at a time, one page at a time, browsers one after another, no Lighthouse. */
+  lowMemory: env.SITEPROOF_LOW_MEMORY === '1',
+  maxConcurrentScans: Number(env.SITEPROOF_MAX_SCANS ?? (env.SITEPROOF_LOW_MEMORY === '1' ? 1 : 2)),
+  /** Browser engines for the device checks (RES-05..09). Small servers: Chromium only. */
+  engines: (env.SITEPROOF_ENGINES ?? (env.SITEPROOF_LOW_MEMORY === '1' ? 'chromium' : 'chromium,firefox,webkit'))
+    .split(',').map((e) => e.trim()).filter(Boolean),
+  /** Scans one visitor (IP) may start per hour; 0 = unlimited. */
+  scansPerHour: Number(env.SITEPROOF_SCANS_PER_HOUR ?? 0),
+  /** Behind a proxy (Render, Fly, nginx): read the visitor IP / https from X-Forwarded-*. */
+  trustProxy: env.SITEPROOF_TRUST_PROXY === '1' || !!env.RENDER,
   httpTimeoutMs: Number(env.SITEPROOF_HTTP_TIMEOUT_MS ?? 15000),
   /** Minimum gap between requests to the scanned host (politeness). */
   requestGapMs: Number(env.SITEPROOF_REQUEST_GAP_MS ?? 100),

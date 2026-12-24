@@ -13,6 +13,7 @@ import { result } from '../core/result.js';
 import { getScan, listScans, scanDir } from '../core/store.js';
 import type { CheckModule, CheckResult, ScanContext } from '../core/types.js';
 import { decodePng, diffImages, type RawImage } from './lib/devices-png.js';
+import { config } from '../core/config.js';
 import { launchEngine, runCombo, type ComboJob } from './lib/devices-page.js';
 import {
   COMPARE_PAIRS, MATRIX, REGRESSION_WARN, baselineKey, browsersResult, fontResult, pickExtraPages, regressionResult, stickyResult, tapTargetsResult,
@@ -54,13 +55,15 @@ export const devicesModule: CheckModule = {
     const extra = pickExtraPages(ctx.pages, ctx.options.maxPages);
 
     const jobs = new Map<Engine, ComboJob[]>();
-    for (const combo of MATRIX) {
+    const matrix = MATRIX.filter((c) => config.engines.includes(c.engine));
+    const offEngines = [...new Set(MATRIX.filter((c) => !config.engines.includes(c.engine)).map((c) => c.engine))];
+    for (const combo of matrix) {
       const list = jobs.get(combo.engine) ?? [];
       list.push({ combo, url: home, pageIndex: 0, isHome: true });
       jobs.set(combo.engine, list);
     }
     for (const [i, url] of extra.entries()) {
-      for (const combo of MATRIX.filter((c) => c.reduced)) jobs.get(combo.engine)!.push({ combo, url, pageIndex: i + 1, isHome: false });
+      for (const combo of matrix.filter((c) => c.reduced)) jobs.get(combo.engine)!.push({ combo, url, pageIndex: i + 1, isHome: false });
     }
 
     const runs: ComboRun[] = [];
@@ -68,7 +71,7 @@ export const devicesModule: CheckModule = {
     const skipped: { engine: Engine; reason: string }[] = [];
     let timedOut = 0;
 
-    await Promise.all([...jobs.entries()].map(async ([engine, list]) => {
+    const runEngine = async ([engine, list]: [Engine, ComboJob[]]) => {
       let browser: Browser;
       const own = engine !== 'chromium';
       try {
@@ -89,7 +92,10 @@ export const devicesModule: CheckModule = {
       } finally {
         if (own) await browser.close().catch(() => {});
       }
-    }));
+    };
+    // small servers can't hold three browsers at once
+    if (config.lowMemory) for (const entry of jobs.entries()) await runEngine(entry);
+    else await Promise.all([...jobs.entries()].map(runEngine));
 
     const order = new Map(MATRIX.map((c, i) => [c.key, i]));
     runs.sort((a, b) => a.pageIndex - b.pageIndex || order.get(a.combo.key)! - order.get(b.combo.key)!);
@@ -139,6 +145,11 @@ export const devicesModule: CheckModule = {
     const browsers = browsersResult(runs, diffs, skipped);
     const ms = Date.now() - started;
     browsers.data = { ...browsers.data, durationMs: ms, extraPages: extra, skippedForTime: timedOut };
+    if (offEngines.length) {
+      const names = offEngines.map((e) => ({ chromium: 'Chrome', firefox: 'Firefox', webkit: 'Safari (WebKit)' })[e]).join(' and ');
+      browsers.message += ` ${names} ${offEngines.length > 1 ? 'are' : 'is'} turned off on this SiteProof server (not enough memory).`;
+      browsers.data = { ...browsers.data, enginesOff: offEngines };
+    }
     if (timedOut) browsers.message += ` (${timedOut} combination${timedOut > 1 ? 's were' : ' was'} skipped to keep the scan quick.)`;
     ctx.log(`devices: ${runs.length} combinations in ${Math.round(ms / 1000)}s`);
 

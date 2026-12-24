@@ -1,0 +1,23 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
+services:
+  - type: web
+    name: siteproof
+    runtime: docker
+    plan: free            # 512 MB: low-memory mode below. 2 GB (standard) can drop it.
+    rootDir: app
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SITEPROOF_SECRET       # encrypts saved site passwords (cookie)
+        generateValue: true
+      - key: SITEPROOF_LOW_MEMORY   # one scan at a time, no Lighthouse, browsers one by one
+        value: "1"
+      - key: SITEPROOF_SCANS_PER_HOUR   # per visitor; the app is open without a login
+        value: "20"
+      - key: NODE_OPTIONS            # keep Node's heap small; Chrome needs the rest
+        value: --max-old-space-size=200
+      - key: HOST
+        value: 0.0.0.0
+      # Optional: PAGESPEED_API_KEY, SAFE_BROWSING_API_KEY, WPSCAN_API_TOKEN

@@ -46,4 +46,5 @@ npm test                 # unit tests
 - Passwords for locked sites (staging login, Shopify store password…) are kept only in an encrypted HttpOnly cookie in the tester's browser, never on the server.
 - Scans are passive: no form is ever submitted, no attack payloads, no logins tried.
 - The app can't run on Vercel (it drives real browsers); use `app/Dockerfile` on any container host.
+- **Render:** Dashboard → New → Blueprint → this repo (uses `render.yaml`). On the free / 512 MB plan `SITEPROOF_LOW_MEMORY=1` runs one scan at a time, pages one by one, no Lighthouse, Chrome only (no Firefox / Safari engine). A 2 GB plan can drop that variable to get everything. The free plan sleeps after 15 minutes idle (first visit then takes about a minute) and forgets past scans on restart.
 - A site's bot protection (Vercel / Cloudflare challenge) blocks the scan — allow-list SiteProof or pause the challenge while testing.

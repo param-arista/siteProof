@@ -186,15 +186,17 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     const artifacts = artifactsFor(rec.id);
 
     const pages: PageSnapshot[] = [];
-    for (let i = 0; i < targets.length; i += 2) {
-      await step(`Loading pages in a browser (${Math.min(i + 2, targets.length)} of ${targets.length})`, 15 + Math.round((i / targets.length) * 25));
-      const batch = targets.slice(i, i + 2).map((t, j) => capturePage(browser, t.url, t.kind, artifacts, i + j));
+    const perBatch = config.lowMemory ? 1 : 2;
+    for (let i = 0; i < targets.length; i += perBatch) {
+      await step(`Loading pages in a browser (${Math.min(i + perBatch, targets.length)} of ${targets.length})`, 15 + Math.round((i / targets.length) * 25));
+      const batch = targets.slice(i, i + perBatch).map((t, j) => capturePage(browser, t.url, t.kind, artifacts, i + j));
       pages.push(...(await Promise.all(batch)));
     }
     // the rendered home page shows what client-side sites hide from the raw HTML
     Object.assign(detection, mergeRendered(detection, pages[0]?.html, home));
     rec.pages = pages.map((p) => ({ url: p.finalUrl, kind: p.kind, status: p.status, screenshot: p.screenshot }));
 
+    if (config.lowMemory) rec.notes.push('This is a small SiteProof server: the Lighthouse speed test and the Firefox / Safari checks are off, and pages load one at a time.');
     if (!config.keys.pagespeed) rec.notes.push('Real-visitor speed data (PERF-14) needs a PageSpeed API key on the server.');
     if (!config.keys.safeBrowsing) rec.notes.push('Google Safe Browsing (SEC-16) needs an API key on the server.');
     if (!config.keys.wpscan && ['wordpress', 'woocommerce'].includes(detection.platform)) {

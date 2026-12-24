@@ -114,6 +114,16 @@ async function renderHome() {
   const errEl = form.querySelector('#url-error');
   const savedSlot = form.querySelector('[data-slot="saved"]');
   main.querySelector('[data-slot="forget"]').append(forgetAllButton(main.querySelector('[data-slot="forget-status"]')));
+  // small server: fewer pages, no Lighthouse
+  fetch('/api/health').then((r) => r.json()).then((h) => {
+    if (!h.lowMemory) return;
+    const pagesEl = form.querySelector('#pages');
+    pagesEl.max = String(h.maxPages); pagesEl.value = '5';
+    form.querySelector('#pages-hint').textContent = `1 to ${h.maxPages}, home page included`;
+    const lh = form.querySelector('#lh');
+    lh.checked = false; lh.disabled = true;
+    form.querySelector('label[for="lh"]').textContent = 'Speed test is off on this server (not enough memory)';
+  }).catch(() => {});
 
   const checkSaved = debounce(() => {
     const v = urlEl.value.trim();
@@ -127,8 +137,9 @@ async function renderHome() {
     if (!url) { errEl.textContent = 'Enter a website address.'; urlEl.setAttribute('aria-invalid', 'true'); urlEl.focus(); return; }
     const pagesEl = form.querySelector('#pages');
     let maxPages = Math.round(Number(pagesEl.value));
-    if (!Number.isFinite(maxPages) || maxPages < 1 || maxPages > 25) {
-      errEl.textContent = 'Pages to check must be a number from 1 to 25.';
+    const maxAllowed = Number(pagesEl.max) || 25;
+    if (!Number.isFinite(maxPages) || maxPages < 1 || maxPages > maxAllowed) {
+      errEl.textContent = `Pages to check must be a number from 1 to ${maxAllowed}.`;
       pagesEl.setAttribute('aria-invalid', 'true'); pagesEl.focus(); return;
     }
     const btn = form.querySelector('button[type="submit"]');
