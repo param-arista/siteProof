@@ -192,6 +192,46 @@ function metaLine(r) {
   return `<p class="rp-chips">${sevChip(r.severity)}${whoChip(m.fixBy)}${effortChip(m.effort)}${m.whoConfirms && m.whoConfirms !== '—' ? `<span class="rp-chip"><span class="rp-chip-k">Confirmed by</span> ${esc(m.whoConfirms)}</span>` : ''}</p>`;
 }
 
+// ---------- "How to fix" (r.fix from src/core/fix-hints.ts; every value is untrusted text) ----------
+
+const CODE_LANG = { html: 'HTML', css: 'CSS', liquid: 'Liquid', php: 'PHP', text: 'Config', http: 'HTTP header' };
+const safeHref = (u) => (/^https?:\/\//i.test(String(u ?? '')) ? String(u) : '');
+
+function whereHtml(w, print) {
+  const href = safeHref(w.url);
+  const loc = w.file ? `<code class="rp-where-file">${esc(w.file)}${w.line && !/line \d/.test(w.label) ? `:${esc(w.line)}` : ''}</code>` : '';
+  const label = /line \d+/.test(w.label ?? '') ? `<code class="rp-where-file">${esc(w.label)}</code>` : `<span class="rp-where-label">${esc(w.label)}</span>`;
+  const link = href && !print ? ` <a href="${esc(href)}" target="_blank" rel="noopener noreferrer" class="rp-where-link">${esc(pathOf(href))}<span class="sr-only"> (opens in a new tab)</span></a>`
+    : href ? ` <span class="rp-muted">${esc(pathOf(href))}</span>` : '';
+  return `<li>${label}${loc ? ` ${loc}` : ''}${link}${w.note ? `<span class="rp-where-note">${esc(w.note)}</span>` : ''}</li>`;
+}
+
+function codePane(title, text, print, copyable) {
+  return `<div class="rp-code-pane">
+    <div class="rp-code-head"><span class="rp-k">${esc(title)}</span>${copyable && !print ? `<button type="button" class="rp-copy" data-action="copy" aria-label="Copy ${esc(title.toLowerCase())}">Copy</button>` : ''}</div>
+    <pre tabindex="0"><code>${esc(text)}</code></pre></div>`;
+}
+
+/** The "How to fix" block. Open in the Developer view and the PDF, collapsed elsewhere. */
+function fixHtml(r, mode) {
+  const f = r.fix;
+  if (!f || !f.summary) return '';
+  const print = mode === 'print';
+  const steps = (f.steps ?? []).filter(Boolean);
+  const where = (f.where ?? []).filter((w) => w && w.label);
+  const code = f.code && f.code.after ? f.code : null;
+  const lang = code ? (CODE_LANG[code.lang] ?? 'Code') : '';
+  const body = `<p class="rp-howfix-sum">${gloss(f.summary)}</p>
+    ${steps.length ? `<ol class="rp-howfix-steps">${steps.map((s) => `<li>${gloss(s)}</li>`).join('')}</ol>` : ''}
+    ${where.length ? `<div class="rp-howfix-where"><h5 class="rp-k">Where</h5><ul>${where.map((w) => whereHtml(w, print)).join('')}</ul></div>` : ''}
+    ${code ? `<div class="rp-howfix-code${code.before ? ' rp-howfix-ba' : ''}">
+      ${code.before ? codePane(`Now (${lang})`, code.before, print, false) : ''}
+      ${codePane(code.before ? `Change to (${lang})` : `Suggested ${lang}`, code.after, print, true)}
+    </div>` : ''}`;
+  if (print || mode === 'dev') return `<section class="rp-howfix rp-howfix-open" aria-label="How to fix"><h4 class="rp-howfix-h">How to fix</h4>${body}</section>`;
+  return `<details class="rp-howfix"><summary>${icon('chevron', 'rp-chev')}How to fix <span class="rp-muted rp-howfix-peek">${esc(f.summary)}</span></summary><div class="rp-howfix-body">${body}</div></details>`;
+}
+
 /** The expanded body of an issue card or a result row. */
 function detailBody(r, mode, scanId, { withMessage = true, withGoal = true } = {}) {
   const goal = withGoal && isProblem(r) && r.meta?.plain ? `<p class="rp-goal"><span class="rp-k">What good looks like</span> ${esc(r.meta.plain)}</p>` : '';
@@ -199,6 +239,7 @@ function detailBody(r, mode, scanId, { withMessage = true, withGoal = true } = {
     ${goal}
     ${metaLine(r)}
     ${findingsHtml(r)}
+    ${fixHtml(r, mode)}
     ${pagesAffectedHtml(r, mode)}
     ${shotsHtml(r, scanId, false)}
     ${stepsHtml(r)}
@@ -208,7 +249,7 @@ function detailBody(r, mode, scanId, { withMessage = true, withGoal = true } = {
 /** Print version of an expanded result (no disclosures, nothing interactive). */
 function printBody(r, scanId) {
   const goal = isProblem(r) && r.meta?.plain ? `<p class="rp-goal"><span class="rp-k">What good looks like</span> ${esc(r.meta.plain)}</p>` : '';
-  return `${goal}${metaLine(r)}${findingsHtml(r, 5)}${shotsHtml(r, scanId, true, 3)}${stepsHtml(r)}`;
+  return `${goal}${metaLine(r)}${findingsHtml(r, 5)}${fixHtml(r, 'print')}${shotsHtml(r, scanId, true, 3)}${stepsHtml(r)}`;
 }
 
 // ---------- summary card ----------
@@ -319,7 +360,8 @@ function fixFirstHtml(rec, print) {
     const top = all.slice(0, 6);
     return `<section class="rp-card rp-pad rp-fixfirst" aria-labelledby="fix-h">
       <h2 id="fix-h" class="rp-h2">Fix these first <span class="rp-h2-sub">${top.length < all.length ? `top ${top.length} of ${all.length}` : plural(all.length, 'issue')} · most serious first, quick fixes before big ones</span></h2>
-      <ol class="rp-fix-list rp-fix-print">${top.map((r, i) => `<li class="rp-fix rp-sevbar-${esc(r.severity)}"><div class="rp-fix-sum">${fixSummaryInner(r, i, rec.id)}</div></li>`).join('')}</ol>
+      <ol class="rp-fix-list rp-fix-print">${top.map((r, i) => `<li class="rp-fix rp-sevbar-${esc(r.severity)}"><div class="rp-fix-sum">${fixSummaryInner(r, i, rec.id)}</div>${r.fix?.summary ? `<p class="rp-fix-howline"><b>How to fix:</b> ${esc(r.fix.summary)}</p>` : ''}</li>`).join('')}</ol>
+      <p class="rp-muted rp-small">Steps, file names and suggested code for each issue are in “All checks” below.</p>
     </section>`;
   }
   const card = (r, i) => `<li class="rp-fix rp-sevbar-${esc(r.severity)}">
@@ -751,6 +793,33 @@ async function fillChanges(root, rec) {
   }
 }
 
+// ---------- copy suggested code ----------
+
+async function copyCode(btn, root) {
+  const text = btn.closest('.rp-code-pane')?.querySelector('pre')?.textContent ?? '';
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    // older browsers / insecure context: select the code and use the legacy command
+    try {
+      const pre = btn.closest('.rp-code-pane').querySelector('pre');
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      ok = document.execCommand('copy');
+      sel.removeAllRanges();
+    } catch { ok = false; }
+  }
+  const status = root.querySelector('[data-slot="copy-status"]');
+  const msg = ok ? 'Copied' : 'Couldn’t copy — select the code and copy it by hand';
+  if (status) { status.textContent = ''; setTimeout(() => { status.textContent = msg; }, 30); }
+  btn.textContent = ok ? 'Copied' : 'Copy failed';
+  btn.classList.toggle('rp-copied', ok);
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('rp-copied'); }, 2000);
+}
+
 // ---------- main ----------
 
 function ensureCss() {
@@ -799,6 +868,7 @@ export function renderReport(root, rec, opts = {}) {
   }
 
   root.innerHTML = `${summaryCardHtml(rec, false)}
+    <p class="sr-only" aria-live="polite" data-slot="copy-status"></p>
     <div class="rp-viewbar">
       <div class="rp-seg" role="tablist" aria-label="Report view">${tabs}</div>
       <p class="rp-muted rp-small rp-viewhint">${view === 'pm' ? 'The short version for everyone.' : view === 'qa' ? 'Every check, with hand checks to tick off.' : 'Adds check IDs, rules, selectors and raw data.'}</p>
@@ -845,6 +915,7 @@ export function renderReport(root, rec, opts = {}) {
     if (t.dataset.goto) { opts.onView?.(t.dataset.goto); return; }
     if (t.dataset.jump) { pendingJump = t.dataset.jump; opts.onView?.('qa'); return; }
     const a = t.dataset.action;
+    if (a === 'copy') { copyCode(t, root); return; }
     if (a === 'rescan') opts.onRescan?.(t);
     else if (a === 'more-issues') {
       const more = root.querySelector('#fix-more');

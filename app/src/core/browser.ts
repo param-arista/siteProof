@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { guardBrowserContext } from './ssrf.js';
 import { chromium, type Browser, type LaunchOptions } from 'playwright';
 import { config } from './config.js';
 import type { AccessSecrets, BrowserHandle } from './types.js';
@@ -58,6 +59,7 @@ export async function createBrowserHandle(origin: string, secrets: AccessSecrets
           ? { username: secrets.basicUser, password: secrets.basicPass ?? '', origin }
           : undefined,
       });
+      await guardBrowserContext(context);
       const cookies = cookiesFor(origin, secrets.cookieHeader);
       if (cookies.length) await context.addCookies(cookies);
       return context;

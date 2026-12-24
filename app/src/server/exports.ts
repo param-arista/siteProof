@@ -4,7 +4,7 @@
  * Scan records never hold secrets, so nothing here needs redacting.
  */
 import { sharedBrowser } from '../core/browser.js';
-import type { ScanRecord, Status } from '../core/types.js';
+import type { FixHint, FixWhere, ScanRecord, Status } from '../core/types.js';
 
 const STATUS_WORDS: Record<Status, string> = {
   pass: 'Pass',
@@ -32,11 +32,25 @@ function cell(v: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/** "How to fix" as plain text for one CSV cell: summary, numbered steps, suggested code. */
+export function fixText(fix: FixHint | undefined): string {
+  if (!fix) return '';
+  const parts = [fix.summary, ...fix.steps.map((s, i) => `${i + 1}. ${s}`)];
+  if (fix.code?.before) parts.push(`Now:\n${fix.code.before}`);
+  if (fix.code?.after) parts.push(`${fix.code.before ? 'Change to' : 'Suggested code'}:\n${fix.code.after}`);
+  return parts.join('\n');
+}
+
+export function whereText(w: FixWhere): string {
+  const file = w.file ? `${w.file}${w.line && !/line \d/.test(w.label) ? `:${w.line}` : ''}` : '';
+  return [w.label, file, w.url, w.note].filter(Boolean).join(' — ');
+}
+
 export function toCsv(rec: ScanRecord): string {
   const header = [
     'Section', 'Check ID', 'Check', 'Plain headline', 'Status', 'Status code', 'Result', 'Severity',
     'Fix by', 'Effort', 'Who confirms', 'Automation', 'WCAG', 'Rule', 'Evidence', 'Evidence pages',
-    'Selectors', 'Screenshots',
+    'Selectors', 'Screenshots', 'how_to_fix', 'where',
   ];
   const fileBase = `/api/scans/${rec.id}/files/`;
   const rows = rec.results.map((r) => {
@@ -60,6 +74,8 @@ export function toCsv(rec: ScanRecord): string {
       [...new Set(ev.map((e) => e.url).filter(Boolean))].join('\n'),
       ev.map((e) => e.selector).filter(Boolean).join('\n'),
       ev.map((e) => (e.screenshot ? fileBase + e.screenshot : '')).filter(Boolean).join('\n'),
+      fixText(r.fix),
+      (r.fix?.where ?? []).map(whereText).join('\n'),
     ];
   });
   const lines = [header, ...rows].map((r) => r.map(cell).join(','));

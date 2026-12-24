@@ -10,6 +10,7 @@ import { createBrowserHandle } from './browser.js';
 import { config } from './config.js';
 import { capturePage } from './crawl.js';
 import { detectPlatform } from './detect.js';
+import { addFixHints } from './fix-hints.js';
 import { discoverPages } from './discover.js';
 import { createHttpClient } from './http.js';
 import { CHECKS, META, isPhase1 } from './meta.js';
@@ -83,9 +84,18 @@ export function applies(appliesTo: string[], d: Detection): boolean {
   return appliesTo.some((a) => codes.has(a));
 }
 
-async function runModule(mod: CheckModule, ctx: ScanContext): Promise<CheckResult[]> {
+async function runModule(mod: CheckModule, ctx: ScanContext, timings?: Record<string, number>): Promise<CheckResult[]> {
+  const t0 = Date.now();
   try {
     return await withTimeout(mod.run(ctx), mod.timeoutMs ?? 120_000, mod.name);
+  } finally {
+    if (timings) timings[`module: ${mod.name}`] = Math.round((Date.now() - t0) / 100) / 10;
+  }
+}
+
+async function runModuleSafe(mod: CheckModule, ctx: ScanContext, timings?: Record<string, number>): Promise<CheckResult[]> {
+  try {
+    return await runModule(mod, ctx, timings);
   } catch (e) {
     ctx.log(`Module ${mod.name} failed: ${(e as Error).stack ?? e}`);
     return mod.covers.map((id) => result(id, 'error', `SiteProof couldn't run this check (${(e as Error).message}).`));
@@ -130,7 +140,10 @@ export interface ScanHooks {
  */
 export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options: ScanOptions, hooks: ScanHooks): Promise<void> {
   const secrets: AccessSecrets = { ...secretsIn };
-  const step = async (s: string, pct: number) => { rec.progress = { step: s, pct }; await hooks.update(rec); };
+  rec.timings = {};
+  let mark = Date.now(), markName = 'start';
+  const lap = (name: string) => { const now = Date.now(); rec.timings![markName] = Math.round((now - mark) / 100) / 10; mark = now; markName = name; };
+  const step = async (s: string, pct: number) => { lap(s.replace(/ \(\d+ of \d+\)$/, '')); rec.progress = { step: s, pct }; await hooks.update(rec); };
   const log = (m: string) => hooks.log?.(`[${rec.id}] ${m}`);
   rec.state = 'running';
   rec.access = undefined;
@@ -186,7 +199,7 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     const artifacts = artifactsFor(rec.id);
 
     const pages: PageSnapshot[] = [];
-    const perBatch = config.lowMemory ? 1 : 2;
+    const perBatch = config.lowMemory ? 1 : config.pageBatch;
     for (let i = 0; i < targets.length; i += perBatch) {
       await step(`Loading pages in a browser (${Math.min(i + perBatch, targets.length)} of ${targets.length})`, 15 + Math.round((i / targets.length) * 25));
       const batch = targets.slice(i, i + perBatch).map((t, j) => capturePage(browser, t.url, t.kind, artifacts, i + j));
@@ -212,13 +225,36 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     const light = MODULES.filter((m) => !m.heavy);
     const heavy = MODULES.filter((m) => m.heavy);
     await step('Running checks', 45);
-    const raw: CheckResult[] = (await Promise.all(light.map((m) => runModule(m, ctx)))).flat();
-    for (let i = 0; i < heavy.length; i++) {
-      await step(`Running ${heavy[i].name} checks`, 50 + Math.round((i / Math.max(heavy.length, 1)) * 45));
-      raw.push(...(await runModule(heavy[i], ctx)));
+    const raw: CheckResult[] = (await Promise.all(light.map((m) => runModuleSafe(m, ctx, rec.timings)))).flat();
+    // Heavy groups run side by side (each in its own browser tabs); the Lighthouse speed test
+    // runs on its own afterwards, because other work at the same time would skew its timings.
+    const alone = heavy.filter((m) => m.name === 'Performance' && options.lighthouse);
+    const together = heavy.filter((m) => !alone.includes(m));
+    const width = Math.max(1, config.heavyParallel);
+    const waiting = [...together];
+    const active = new Set<string>();
+    let done = 0;
+    const total = heavy.length;
+    const say = () => step(`Running ${[...active].join(', ').replace(/, ([^,]*)$/, ' and $1')} checks`, 50 + Math.round((done / Math.max(total, 1)) * 45));
+    const worker = async () => {
+      for (let m = waiting.shift(); m; m = waiting.shift()) {
+        active.add(m.name); await say();
+        raw.push(...(await runModuleSafe(m, ctx, rec.timings)));
+        active.delete(m.name); done++;
+        if (active.size) await say();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(width, together.length) }, worker));
+    for (const m of alone) {
+      active.add(m.name); await say();
+      raw.push(...(await runModuleSafe(m, ctx, rec.timings)));
+      active.delete(m.name); done++;
     }
 
-    rec.results = finalize(raw, detection, ctx.hosted);
+    lap('finish');
+    rec.timings.total = Math.round((Date.now() - new Date(rec.createdAt).getTime()) / 100) / 10;
+    log(`Timings: ${JSON.stringify(rec.timings)}`);
+    rec.results = addFixHints(finalize(raw, detection, ctx.hosted), { detection, pages, home });
     rec.summary = summarize(rec.results);
     rec.state = 'done';
     rec.progress = { step: 'Done', pct: 100 };

@@ -8,6 +8,7 @@
  * runs on the first few pages. Static facts (links, PDFs, login fields, media)
  * come from the rendered HTML the crawl already captured.
  */
+import { config } from '../core/config.js';
 import type { BrowserContext, Page } from 'playwright';
 import { blocked, clip, fail, info, manual, na, notRun, pass, plural, warn } from '../core/result.js';
 import type { CheckModule, CheckResult, Evidence, PageSnapshot, ScanContext } from '../core/types.js';
@@ -77,20 +78,32 @@ export const accessibilityModule: CheckModule = {
     const audits: PageAudit[] = [];
     const home: HomeExtras = { toggles: [], dialogsAtLoad: [], cvd: [] };
 
-    for (let i = 0; i < pages.length; i++) {
-      if (i > 0 && timeLeft() < 90_000) { ctx.log(`A11Y: skipped ${pages.length - i} pages (time)`); break; }
-      audits.push(await auditPage(ctx, pages[i], i, shots, home, timeLeft));
-    }
+    // reflow (320 px) and 200 % zoom open their own tabs: on bigger servers they run beside the page audits
+    const sideChecks = async (): Promise<(ReflowAudit | null)[]> => {
+      const out: (ReflowAudit | null)[] = [];
+      for (let i = 0; i < Math.min(REFLOW_PAGES, pages.length); i++) {
+        if (timeLeft() < 25_000) break;
+        out.push(await reflowAudit(ctx, pages[i].finalUrl, i).catch((e) => { ctx.log(`A11Y reflow: ${(e as Error).message}`); return null; }));
+      }
+      if (timeLeft() > 20_000) home.zoom = await zoomAudit(ctx, pages[0].finalUrl).catch(() => undefined);
+      return out;
+    };
+    const reflowTask: Promise<(ReflowAudit | null)[]> = config.lowMemory ? Promise.resolve([]) : sideChecks();
+    // a few pages at once (each in its own tab); results keep page order. Small servers: one at a time.
+    const slots: (PageAudit | undefined)[] = new Array(pages.length);
+    let next = 0, skipped = 0;
+    const lane = async () => {
+      for (let i = next++; i < pages.length; i = next++) {
+        if (i > 0 && timeLeft() < 90_000) { skipped++; continue; }
+        slots[i] = await auditPage(ctx, pages[i], i, shots, home, timeLeft);
+      }
+    };
+    await Promise.all(Array.from({ length: config.lowMemory ? 1 : Math.max(1, config.a11yParallel) }, lane));
+    if (skipped) ctx.log(`A11Y: skipped ${skipped} pages (time)`);
+    // keep the audited pages in order; stop at the first gap so pages[] and audits[] still line up
+    for (const a of slots) { if (!a) break; audits.push(a); }
 
-    const reflow: ReflowAudit[] = [];
-    for (let i = 0; i < Math.min(REFLOW_PAGES, audits.length); i++) {
-      if (timeLeft() < 25_000) break;
-      const r = await reflowAudit(ctx, audits[i].url, i).catch((e) => { ctx.log(`A11Y reflow: ${(e as Error).message}`); return null; });
-      if (r) reflow.push(r);
-    }
-    if (timeLeft() > 20_000) {
-      home.zoom = await zoomAudit(ctx, audits[0].url).catch(() => undefined);
-    }
+    const reflow = (await (config.lowMemory ? sideChecks() : reflowTask)).filter((r): r is ReflowAudit => !!r).slice(0, audits.length);
 
     const statics = pages.map((p) => staticFacts(p.html, p.finalUrl));
     ctx.log(`A11Y: ${audits.length} pages audited in ${Math.round((Date.now() - started) / 1000)}s`);
@@ -118,11 +131,13 @@ async function openPage(ctx: ScanContext, url: string, viewport?: { width: numbe
   const { page, context } = await ctx.browser.newPage(viewport ? { viewport } : undefined);
   await context.addInitScript({ content: NAME_SHIM });
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   } catch (e) {
     ctx.log(`A11Y: ${url} load: ${(e as Error).message.split('\n')[0]}`);
   }
-  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
+  // wait for the page to finish loading, but not for every slow tracker / ad script
+  await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
   await page.waitForTimeout(300);
   await installHelpers(page);
   return { page, context };

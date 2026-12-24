@@ -7,6 +7,7 @@
  *
  * Functions passed to page.evaluate run in the browser: self-contained only.
  */
+import { guardBrowserContext } from '../../core/ssrf.js';
 import { chromium, devices, firefox, webkit, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright';
 import { chromeLaunchOptions } from '../../core/browser.js';
 import { config } from '../../core/config.js';
@@ -49,6 +50,7 @@ export async function comboContext(browser: Browser, combo: Combo, origin: strin
   };
   if (combo.engine === 'firefox') { delete opts.isMobile; opts.hasTouch = false; }
   const context = await browser.newContext(opts);
+  await guardBrowserContext(context);
   const cookies = cookiesFor(origin, secrets.cookieHeader);
   if (cookies.length) await context.addCookies(cookies);
   await context.addInitScript(NAME_SHIM);
@@ -58,7 +60,7 @@ export async function comboContext(browser: Browser, combo: Combo, origin: strin
     if (req.isNavigationRequest() && req.frame().parentFrame() === null) {
       try { if (UNSAFE_PATH.test(new URL(req.url()).pathname)) return route.abort('blockedbyclient').catch(() => {}); } catch { /* ignore */ }
     }
-    return route.continue().catch(() => {});
+    return route.fallback().catch(() => {});
   });
   return context;
 }
@@ -504,7 +506,8 @@ export async function runCombo(browser: Browser, job: ComboJob, ctx: { origin: s
     });
     const started = Date.now();
     try {
-      const res = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+      const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForLoadState('load', { timeout: 12_000 }).catch(() => {});
       run.status = res?.status() ?? 0;
       await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
     } catch (e) {

@@ -43,14 +43,21 @@ export async function capturePage(
   let status = 0;
   let headers: Record<string, string> = {};
   try {
-    const res = await page.goto(url, { waitUntil: 'load', timeout: 45000 });
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
     status = res?.status() ?? 0;
     headers = (await res?.allHeaders()) ?? {};
-    await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+    // wait for the load event, but don't sit out every slow tracker / ad script
+    await page.waitForLoadState('load', { timeout: 20_000 }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
   } catch (e) {
     consoleErrors.push({ text: `Page didn't load: ${(e as Error).message.split('\n')[0]}` });
   }
-  const loadMs = Date.now() - started;
+  // the browser's own load time when it has one (not our waiting), else the time we waited
+  const navLoad = await page.evaluate(() => {
+    const n = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return n && n.loadEventEnd > 0 ? Math.round(n.loadEventEnd) : 0;
+  }).catch(() => 0);
+  const loadMs = navLoad || Date.now() - started;
 
   let html = '';
   let title = '';

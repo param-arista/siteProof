@@ -26,3 +26,17 @@ describe('shopifyStoreAddress', () => {
     expect(shopifyStoreAddress('<p>no store here</p>', 'example.com')).toBeUndefined();
   });
 });
+
+describe('isBlockedBrowserUrl', () => {
+  it('blocks internal hosts and private IPs, lets public and data: URLs through', async () => {
+    const { isBlockedBrowserUrl } = await import('../src/core/ssrf.js');
+    const c = new Map<string, Promise<boolean>>();
+    expect(await isBlockedBrowserUrl('http://169.254.169.254/latest/meta-data/', c)).toBe(true);
+    expect(await isBlockedBrowserUrl('http://127.0.0.1:4310/api/scans', c)).toBe(true);
+    expect(await isBlockedBrowserUrl('http://10.0.0.5/x.png', c)).toBe(true);
+    expect(await isBlockedBrowserUrl('http://localhost/', c)).toBe(true);
+    expect(await isBlockedBrowserUrl('ws://[::1]:9222/', c)).toBe(true);
+    expect(await isBlockedBrowserUrl('https://93.184.215.14/', c)).toBe(false);
+    expect(await isBlockedBrowserUrl('data:image/png;base64,AAAA', c)).toBe(false);
+  });
+});

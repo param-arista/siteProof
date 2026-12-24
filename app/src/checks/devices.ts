@@ -83,12 +83,17 @@ export const devicesModule: CheckModule = {
         return;
       }
       try {
-        for (const job of list) {
-          if (Date.now() > deadline) { timedOut++; continue; }
-          const { run, thumb } = await runCombo(browser, job, { origin: ctx.origin, secrets: ctx.secrets, artifacts: ctx.artifacts });
-          runs.push(run);
-          if (thumb && job.isHome) thumbs.set(job.combo.key, thumb);
-        }
+        // a few devices at once per engine (each in its own context); small servers one at a time
+        const queue = [...list];
+        const lane = async () => {
+          for (let job = queue.shift(); job; job = queue.shift()) {
+            if (Date.now() > deadline) { timedOut++; continue; }
+            const { run, thumb } = await runCombo(browser, job, { origin: ctx.origin, secrets: ctx.secrets, artifacts: ctx.artifacts });
+            runs.push(run);
+            if (thumb && job.isHome) thumbs.set(job.combo.key, thumb);
+          }
+        };
+        await Promise.all(Array.from({ length: config.lowMemory ? 1 : Math.max(1, config.deviceParallel) }, lane));
       } finally {
         if (own) await browser.close().catch(() => {});
       }

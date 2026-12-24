@@ -40,3 +40,37 @@ export async function assertPublicTarget(url: string): Promise<void> {
     throw new BlockedTargetError(`${host} points to a private network address and can't be scanned`);
   }
 }
+
+/** True when a browser request must not leave the scanner: an http(s) URL whose host is internal or resolves to a private address. */
+export async function isBlockedBrowserUrl(url: string, cache: Map<string, Promise<boolean>>): Promise<boolean> {
+  if (config.allowPrivate) return false;
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return false; // data:, blob: … stay in the page
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  let hit = cache.get(host);
+  if (!hit) {
+    hit = (async () => {
+      if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.internal')) return true;
+      const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
+      return addrs.some((a) => isPrivateAddress(a.address));
+    })();
+    cache.set(host, hit);
+  }
+  return hit;
+}
+
+/**
+ * Stops a scanned page from making the scanner's browser reach private / internal
+ * addresses (cloud metadata, the scanner's own network) through images, scripts,
+ * frames, fetch or redirects. Register it first on every context; later route
+ * handlers must end with route.fallback() so this still runs.
+ */
+export async function guardBrowserContext(context: import('playwright').BrowserContext): Promise<void> {
+  if (config.allowPrivate) return;
+  const cache = new Map<string, Promise<boolean>>();
+  await context.route('**/*', async (route) => {
+    if (await isBlockedBrowserUrl(route.request().url(), cache)) return route.abort('blockedbyclient').catch(() => {});
+    return route.continue().catch(() => {});
+  });
+}

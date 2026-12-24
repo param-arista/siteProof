@@ -68,7 +68,8 @@ async function capture(ctx: ScanContext, p: PageSnapshot, pageIdx: number, vp: (
     userAgent: vp.isMobile ? MOBILE_UA : undefined,
   });
   try {
-    await page.goto(p.finalUrl, { waitUntil: 'load', timeout: 45000 });
+    await page.goto(p.finalUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForLoadState('load', { timeout: 12_000 }).catch(() => {});
     await settle(page);
     out.layout = await measureLayout(page, { checkClip: vp.width <= 768 });
     const docHeight = Number(await page.evaluate('Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)').catch(() => vp.height));

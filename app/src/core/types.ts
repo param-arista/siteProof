@@ -75,6 +75,29 @@ export interface CheckResult {
   severity?: 'C' | 'H' | 'M' | 'L' | 'I';
   /** Measured value(s) for the developer view, e.g. { lcpMs: 3120 }. */
   data?: Record<string, unknown>;
+  /** "How to fix" guidance, added after the scan for fail / warn results (src/core/fix-hints.ts). */
+  fix?: FixHint;
+}
+
+/** Where to make a change: a theme file, a line in the page source, an admin screen. */
+export interface FixWhere {
+  label: string;
+  /** File path in the site's code / theme, when we can tell. */
+  file?: string;
+  /** 1-based line number (in the page source the label names). Only set when found, never guessed. */
+  line?: number;
+  url?: string;
+  /** Caveats, e.g. "likely — …" for a best guess. */
+  note?: string;
+}
+
+export interface FixHint {
+  /** One plain sentence: what to change. */
+  summary: string;
+  steps: string[];
+  /** Suggested code, with the site's real values filled in where we have them. */
+  code?: { lang: 'html' | 'css' | 'liquid' | 'php' | 'text' | 'http'; before?: string; after: string };
+  where: FixWhere[];
 }
 
 /** Checklist metadata for one check (from checks.json). */
@@ -277,4 +300,6 @@ export interface ScanRecord {
   };
   /** Notes about the run itself (keys missing, network caveats). */
   notes: string[];
+  /** Seconds spent per scan step / check group, to see what makes a scan slow. */
+  timings?: Record<string, number>;
 }

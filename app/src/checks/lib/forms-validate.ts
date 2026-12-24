@@ -188,7 +188,7 @@ export async function testFormValidation(
         // error page); it is answered here, so the request still never reaches the site.
         return nav ? route.fulfill({ status: 204, body: '' }) : route.abort('blockedbyclient');
       }
-      return route.continue();
+      return route.fallback();
     });
     await context.routeWebSocket(/.*/, (ws) => {
       if (loaded) { blocked.push({ phase: phaseName, method: 'WEBSOCKET', url: ws.url().slice(0, 300), navigation: false, submission: false }); ws.close(); return; }
@@ -197,7 +197,8 @@ export async function testFormValidation(
 
     const load = async () => {
       loaded = false;
-      const res = await page.goto(pageUrl, { waitUntil: 'load', timeout: 30000 });
+      const res = await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForLoadState('load', { timeout: 12_000 }).catch(() => {});
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
       loaded = true;
       return res;
