@@ -125,6 +125,9 @@ async function renderHome() {
     form.querySelector('label[for="lh"]').textContent = 'Speed test is off on this server (not enough memory)';
   }).catch(() => {});
 
+  // opened from the checklist site with ?url=…: fill it in
+  const preset = new URLSearchParams(location.search).get('url');
+  if (preset && !urlEl.value) { urlEl.value = preset.slice(0, 2000); }
   const checkSaved = debounce(() => {
     const v = urlEl.value.trim();
     renderSaved(savedSlot, /\.[a-z]{2,}|localhost|\d+\.\d+\.\d+\.\d+/i.test(v) ? v : '');

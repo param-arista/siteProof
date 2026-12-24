@@ -276,6 +276,8 @@ tr.st-pass td{background:#f4fbf3}tr.st-fail td{background:#fff5f4}tr.st-na td{op
 .notes h3{font-size:15px;margin:14px 0 6px}
 .legend{background:#fff;border-radius:12px;padding:6px 18px;margin:16px 0;box-shadow:0 1px 6px rgba(20,30,60,.06)}
 .empty{padding:40px;text-align:center;color:var(--muted)}
+.urlhint{margin:12px 0;padding:14px 16px;border-radius:10px;background:#fff8e6;border:1px solid #f0d58a;color:#5a4300}
+.urlhint a{color:#1f2f6b;font-weight:600}
 details.ref summary{cursor:pointer;padding:10px 18px;font-weight:600;color:var(--accent)}
 footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
 @media print{.toolbar,nav.toc,.qa,.btns{display:none}header.top{padding:12px 0;background:none;color:var(--ink)}.stats{margin-top:0}section.card{break-inside:avoid-page;box-shadow:none;border:1px solid var(--line)}body{background:#fff}}
@@ -292,7 +294,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
 
   <div class="toolbar">
     <div class="row">
-      <input id="q" type="search" placeholder="Search checks (e.g. sitemap, xmlrpc, contrast)" aria-label="Search checks">
+      <input id="q" type="search" placeholder="Search the checklist (e.g. sitemap, xmlrpc, contrast)" aria-label="Search checks">
       <select id="fSec" aria-label="Category"><option value="">All categories</option></select>
       <select id="fPlat" aria-label="Platform">
         <option value="">All platforms</option>
@@ -344,6 +346,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
   <details class="legend ref"><summary>About this checklist &amp; legend</summary><div class="notes">__INTRO__</div></details>
 
   <div id="list"></div>
+  <div id="urlhint" class="urlhint" role="status" hidden></div>
   <div id="none" class="empty" hidden>No checks match these filters.</div>
   <div id="ref"></div>
 </div>
@@ -366,8 +369,21 @@ function applies(c, plat){
   const t = tokens(c.applies);
   return t.includes('All') || t.some(x => PLAT[plat].includes(x));
 }
+/* The scanner app (SiteProof). Empty until it is online; then a pasted address opens it. */
+const APP_URL = '';
+const looksLikeUrl = v => /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(\/\S*)?$/i.test(v.trim());
+function urlHint(){
+  const v = $('#q').value.trim(), box = $('#urlhint');
+  if(!looksLikeUrl(v)){ box.hidden = true; return; }
+  const site = v.replace(/</g,'&lt;');
+  box.innerHTML = APP_URL
+    ? `This box only searches the checklist. To check <b>${site}</b>, <a href="${APP_URL}/?url=${encodeURIComponent(v)}" target="_blank" rel="noopener">open the SiteProof scanner →</a>`
+    : `This box only searches the checklist — it doesn't scan sites. To check <b>${site}</b>, use the SiteProof scanner app (being set up; ask the team for its link, or run it locally — see the README on GitHub).`;
+  box.hidden = false;
+}
 function matches(c){
-  const q = $('#q').value.trim().toLowerCase();
+  const raw = $('#q').value.trim();
+  const q = looksLikeUrl(raw) ? '' : raw.toLowerCase();
   if(q && !q.split(/\s+/).every(w => c.text.includes(w))) return false;
   if($('#fSec').value && c.section !== $('#fSec').value) return false;
   if(!applies(c, $('#fPlat').value)) return false;
@@ -426,6 +442,7 @@ function render(){
     list.appendChild(el);
   }
   $('#none').hidden = shown > 0;
+  urlHint();
   $('#count').textContent = `Showing ${shown} of ${CHECKS.length} checks`;
   progress();
 }
