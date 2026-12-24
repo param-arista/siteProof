@@ -37,7 +37,7 @@ AUTO = {"A": "A — Automatic", "P": "P — Auto + person confirms", "M": "M —
 SEV = {"C": "Critical", "H": "High", "M": "Medium", "L": "Low"}
 SEV_FILL = {"Critical": "FDE8E6", "High": "FDEBE1", "Medium": "FDF3DC", "Low": "E8F3E2", "Info": "EEF1F5"}
 SEV_FONT = {"Critical": "B42318", "High": "C4320A", "Medium": "A15C07", "Low": "3E6E2F", "Info": "5B6575"}
-STATUSES = ["Pass", "Fail", "N/A", "Blocked", "Not checked"]
+STATUSES = ["Pass", "Fail", "N/A", "Blocked", "Platform-managed", "Not checked"]
 
 
 def plain(fragment):
@@ -65,7 +65,7 @@ def build_xlsx(sections, checks):
     ws.title = "Checklist"
     cols = [("ID", 11), ("Category", 26), ("Sub-group", 18), ("Check", 34),
             ("How / pass rule", 60), ("Automation", 20), ("Severity", 15),
-            ("Applies to", 16), ("QA status", 14), ("Page / URL tested", 30),
+            ("Applies to", 16), ("QA status", 17), ("Page / URL tested", 30),
             ("Notes / evidence", 40)]
     for i, (name, width) in enumerate(cols, 1):
         c = ws.cell(row=1, column=i, value=name)
@@ -94,7 +94,8 @@ def build_xlsx(sections, checks):
     ws.add_data_validation(dv)
     status_rng = f"I2:I{last}"
     for value, fill, font in [("Pass", "DFF3DC", "2F7D32"), ("Fail", "FDE2DF", "B42318"),
-                              ("N/A", "EEF1F5", "5B6575"), ("Blocked", "FFF1D6", "A15C07")]:
+                              ("N/A", "EEF1F5", "5B6575"), ("Blocked", "FFF1D6", "A15C07"),
+                              ("Platform-managed", "E4ECFF", "2742A8")]:
         ws.conditional_formatting.add(status_rng, CellIsRule(
             operator="equal", formula=[f'"{value}"'],
             fill=PatternFill("solid", fgColor=fill), font=Font(bold=True, color=font)))
@@ -108,7 +109,7 @@ def build_xlsx(sections, checks):
     # ---- Summary ---------------------------------------------------------
     sm = wb.create_sheet("Summary", 0)
     sm.column_dimensions["A"].width = 40
-    for col in "BCDEFGH":
+    for col in "BCDEFGHI":
         sm.column_dimensions[col].width = 13
     sm["A1"] = "SiteProof — QA checklist"
     sm["A1"].font = Font(bold=True, size=16, color="1F2F6B")
@@ -120,7 +121,7 @@ def build_xlsx(sections, checks):
         sm.merge_cells(start_row=i, start_column=2, end_row=i, end_column=6)
 
     hdr_row = 9
-    heads = ["Category", "Checks", "Pass", "Fail", "N/A", "Blocked", "Not checked", "% done"]
+    heads = ["Category", "Checks", "Pass", "Fail", "N/A", "Blocked", "Platform-managed", "Not checked", "% done"]
     for i, h in enumerate(heads, 1):
         c = sm.cell(row=hdr_row, column=i, value=h)
         c.fill, c.font, c.border = head_fill, head_font, border
@@ -130,18 +131,18 @@ def build_xlsx(sections, checks):
     for r, cat in enumerate(categories, hdr_row + 1):
         sm.cell(row=r, column=1, value=cat)
         sm.cell(row=r, column=2, value=f'=COUNTIF({rng_cat},A{r})')
-        for col, st in zip(range(3, 8), STATUSES):
+        for col, st in zip(range(3, 9), STATUSES):
             sm.cell(row=r, column=col, value=f'=COUNTIFS({rng_cat},$A{r},{rng_st},"{st}")')
-        sm.cell(row=r, column=8, value=f'=IF(B{r}=0,0,(B{r}-G{r})/B{r})').number_format = "0%"
-        for col in range(1, 9):
+        sm.cell(row=r, column=9, value=f'=IF(B{r}=0,0,(B{r}-H{r})/B{r})').number_format = "0%"
+        for col in range(1, 10):
             sm.cell(row=r, column=col).border = border
     tot = r + 1
     sm.cell(row=tot, column=1, value="Total").font = Font(bold=True)
-    for col in range(2, 8):
+    for col in range(2, 9):
         L = get_column_letter(col)
         sm.cell(row=tot, column=col, value=f"=SUM({L}{hdr_row + 1}:{L}{r})").font = Font(bold=True)
-    sm.cell(row=tot, column=8, value=f"=IF(B{tot}=0,0,(B{tot}-G{tot})/B{tot})").number_format = "0%"
-    for col in range(1, 9):
+    sm.cell(row=tot, column=9, value=f"=IF(B{tot}=0,0,(B{tot}-H{tot})/B{tot})").number_format = "0%"
+    for col in range(1, 10):
         sm.cell(row=tot, column=col).border = border
         sm.cell(row=tot, column=col).fill = PatternFill("solid", fgColor="F1F4FA")
 
@@ -168,10 +169,12 @@ def build_xlsx(sections, checks):
         ("", ""), ("Applies to", ""),
         ("All", "Every site"), ("WP / WC", "WordPress / WooCommerce"), ("SH", "Shopify"),
         ("MG", "Magento"), ("DR", "Drupal"), ("JM", "Joomla"), ("BC", "BigCommerce"),
+        ("WX", "Wix"), ("SQ", "Squarespace"), ("WF", "Webflow"),
         ("EC", "Any e-commerce site"),
         ("", ""), ("QA status", ""),
         ("Pass / Fail / N/A", "Result of the check on this site."),
-        ("Blocked", "Couldn't be tested (bot protection, login needed, page missing)."),
+        ("Blocked", "Couldn't be tested (bot protection, captcha, login needed, page missing)."),
+        ("Platform-managed", "Hosted platform (Shopify, Wix …) controls it; the client can't change it — info, not Fail."),
         ("Not checked", "Not done yet.")]
     for i, (a, b) in enumerate(rows, 1):
         ca, cb = lg.cell(row=i, column=1, value=a), lg.cell(row=i, column=2, value=b)

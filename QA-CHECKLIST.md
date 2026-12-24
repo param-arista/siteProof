@@ -1,4 +1,4 @@
-# Website Check — QA checklist (planning spec)
+# SiteProof — QA checklist (planning spec)
 
 Goal: QA pastes one URL, the tool works out the platform (WordPress, Shopify,
 Magento, Drupal, …), runs every check it can, and returns one report with a
@@ -15,12 +15,18 @@ and QA's bug tickets can all refer to the same thing.
   **M** medium · **L** low
 - **Applies**: **All**, or the platforms it applies to (WP = WordPress,
   WC = WooCommerce, SH = Shopify, MG = Magento, DR = Drupal, JM = Joomla,
-  BC = BigCommerce, EC = any e-commerce)
+  BC = BigCommerce, WX = Wix, SQ = Squarespace, WF = Webflow,
+  EC = any e-commerce)
 
-**Ground rule: passive and safe only.** The tool reads pages the way a visitor
-does. It never brute-forces logins, submits real forms, places orders or sends
-attack payloads. Security checks look for things that are visibly exposed; they
-don't exploit anything.
+**Ground rule: passive and safe by default.** The tool reads pages the way a
+visitor does. It never brute-forces logins or sends attack payloads, and
+security checks only look for things that are visibly exposed. Anything that
+writes to the site is opt-in and labelled as a test:
+
+- **Form test submissions** (FORM-10, FORM-11): only when QA ticks the box.
+- **Test orders** (EC-13c, EC-13d): only when the store is visibly in test mode.
+- **Active security scans** (DEEP-xx): only after the client proves they own
+  the domain.
 
 ---
 
@@ -49,7 +55,9 @@ don't exploit anything.
 | Joomla | `/media/system/js/`, `generator` "Joomla!", `/administrator/` |
 | BigCommerce | `cdn11.bigcommerce.com`, `stencil` config |
 | PrestaShop | `prestashop` JS var, `/modules/ps_` |
-| Wix / Squarespace / Webflow | `static.wixstatic.com` / `static1.squarespace.com` / `webflow.js`, `data-wf-site` |
+| Wix | `static.wixstatic.com`, `static.parastorage.com`, `x-wix-request-id` header, `generator` "Wix.com Website Builder" |
+| Squarespace | `static1.squarespace.com`, `Static.SQUARESPACE_CONTEXT`, `generator` "Squarespace" |
+| Webflow | `webflow.js`, `data-wf-site` / `data-wf-page` on `<html>`, `generator` "Webflow" |
 | Custom / headless | none of the above; Next.js `__NEXT_DATA__`, Nuxt `__NUXT__` |
 
 The open-source Wappalyzer rule set (`webappanalyzer`) covers about 3,000
@@ -130,6 +138,44 @@ technologies and can replace most of the hand-written table.
 | DNS-04 | MX | Present if the site lists an email address on its domain | A | L | All |
 | DNS-05 | CAA | Present | A | L | All |
 | DNS-06 | Domain expiry | > 30 days (WHOIS / RDAP) | A | H | All |
+| DNS-07 | DNSSEC | Enabled | A | L | All |
+| DNS-08 | Spam blacklists | Domain / mail server IP not on Spamhaus and other common blocklists (emails would land in spam) | A | M | All |
+
+### 2d. More passive checks
+
+| ID | Check | Pass rule | Auto | Sev | Applies |
+|---|---|---|---|---|---|
+| SEC-40 | Card skimmer (Magecart) on checkout | Script inventory of cart / checkout pages: no unknown or newly added domains, no obfuscated inline JS, no known skimmer domains (PCI DSS 4.0 6.4.3 / 11.6.1) | P | C | EC |
+| SEC-41 | Secrets in page source / JS | No AWS keys (`AKIA…`), Stripe `sk_live_`, private tokens; Google / Firebase keys flagged for a restriction check | A | C | All |
+| SEC-42 | Source maps exposed | `.js.map` files not public on live | A | M | All |
+| SEC-43 | Other admin tools exposed | phpMyAdmin, Adminer, `/server-status`, cPanel, Jenkins not reachable | A | H | All |
+| SEC-44 | API docs / GraphQL open | `/swagger.json`, `/api-docs`, `/openapi.json` not public; GraphQL introspection off (except Shopify's public Storefront API) | A | M | All |
+| SEC-45 | Subdomains in certificate logs | Subdomains from crt.sh listed; staging / dev / old ones not reachable without a password | A | H | All |
+| SEC-46 | Subdomain takeover | No CNAME pointing to an unclaimed Heroku / S3 / GitHub Pages / Netlify / Shopify / Azure resource | A | C | All |
+| SEC-47 | Cloaked malware | Same page fetched as a browser, as Googlebot, as a phone and with a Google referrer: no hidden redirects, Japanese keyword spam or crypto-miner scripts in any version | A | C | All |
+| SEC-48 | Allowed HTTP methods | One OPTIONS request: TRACE / PUT / DELETE not enabled | A | L | All |
+| SEC-49 | Login / signup forms | HTTPS, captcha or rate-limit sign visible on public login / registration forms | P | M | All |
+| SEC-50 | security.txt | `/.well-known/security.txt` present with a contact | A | L | All |
+| SEC-51 | WAF / CDN in front | Cloudflare, Sucuri, Akamai, Fastly etc. detected (info; recommended when none) | A | L | All |
+| SEC-52 | WooCommerce REST API | `/wp-json/wc/v3/orders` and `/customers` refuse requests without a login | A | C | WC |
+
+### 2e. Authorised deep scan (phase 2, opt-in)
+
+| ID | Check | Pass rule | Auto | Sev | Applies |
+|---|---|---|---|---|---|
+| DEEP-01 | Ownership proof | Client adds a DNS TXT record or uploads a file (like Google Search Console) before any DEEP check runs; every deep scan logged with who ran it | A | — | All |
+| DEEP-02 | Active web scan | OWASP ZAP active scan (SQL injection, XSS and similar): no high-risk findings | A | C | All |
+| DEEP-03 | Open ports | Common ports (FTP 21, SSH 22, MySQL 3306, Postgres 5432, Redis 6379…) closed to the internet unless intended | A | H | All |
+| DEEP-04 | Login rate limiting | Repeated failed logins are throttled or locked (small, controlled number of attempts) | A | H | All |
+
+**Never by default, on any site:** brute-forcing logins, SQL injection / XSS
+scanning, port scans, load tests, exploit attempts. On a site the client
+doesn't own these are attacks, and they get our server's IP blocked.
+
+**Hosted platforms** (Shopify, BigCommerce, Wix, Squarespace, Webflow): the
+client can't change TLS versions, security headers, server caching or HTTP
+methods. On those platforms SEC-03, SEC-05 to SEC-11, SEC-13, SEC-48 and
+HTTP-08 to HTTP-10 are reported as **Platform-managed (info)**, never Fail.
 
 ---
 
@@ -228,8 +274,6 @@ report as manual tick-boxes.
 | FUN-06 | Placeholder content | "Lorem ipsum", "Sample product", "Hello world!", "Just another WordPress site", demo images | A | H | All |
 | FUN-07 | Copyright year | Footer year = current year | A | L | All |
 | FUN-08 | Contact details | Phone / email / address consistent across pages; `tel:` / `mailto:` links work | P | M | All |
-| FUN-09 | Forms present | Detected; required fields marked; captcha / honeypot present; HTTPS action | P | M | All |
-| FUN-10 | Form submission | Real submission and the email arriving | M | H | All |
 | FUN-11 | Site search | Search a word from the page; results page loads with results | A | M | All |
 | FUN-12 | Navigation | Every menu link resolves; no `#` dead links | A | M | All |
 | FUN-13 | Legal pages | Privacy, Terms; for stores also Refund / Returns, Shipping, Contact (Shopify / payment-gateway requirement) | A | H | All |
@@ -237,6 +281,36 @@ report as manual tick-boxes.
 | FUN-15 | Social links | Point to real profiles, open in new tab | A | L | All |
 | FUN-16 | Embedded maps / videos | Load without errors | A | L | All |
 | FUN-17 | Print / PDF links | Downloadable files return 200 | A | L | All |
+
+### 6a. Forms (FUN-09 / FUN-10 moved here)
+
+| ID | Check | How | Auto | Sev | Applies |
+|---|---|---|---|---|---|
+| FORM-01 | Forms found | Every form listed with its type: contact / enquiry, newsletter, search, login, registration, checkout | A | — | All |
+| FORM-02 | Form plugin / builder | Contact Form 7, WPForms, Gravity Forms, Elementor, Shopify contact, Magento contact, Drupal Webform, Wix Forms, HubSpot / Typeform embeds | A | — | All |
+| FORM-03 | Secure destination | Posts over HTTPS; destination domain listed (own site or a third party) | A | H | All |
+| FORM-04 | Labels | Every field has a label or `aria-label` | A | H | All |
+| FORM-05 | Required fields | Marked visibly and with `required` / `aria-required` | A | M | All |
+| FORM-06 | Input types | `type="email"` / `tel`, `autocomplete` attributes set | A | L | All |
+| FORM-07 | Spam protection | Captcha (reCAPTCHA / hCaptcha / Turnstile) or honeypot on public forms | A | M | All |
+| FORM-08 | Consent | Privacy / consent checkbox or notice where personal data is collected | P | M | All |
+| FORM-09 | Validation | Submit empty and wrong values (bad email, short phone): errors appear. **The outgoing request is blocked in the browser, so nothing reaches the site** | A | H | All |
+| FORM-10 | Error messages accessible | Errors linked to fields (`aria-invalid`, `aria-describedby`) or announced; focus moves to the first error | A | M | All |
+| FORM-11 | Test submission (opt-in) | One submission per contact / enquiry form with test data ("SiteProof QA test – please ignore", QA inbox email): success message or thank-you page, no error | A | H | All |
+| FORM-12 | Auto-reply | The form's auto-reply reaches the QA inbox (only for forms that send one) | A | M | All |
+| FORM-13 | Owner notification | Site owner's notification email / CRM / Sheet entry received: automatic only if the client adds the QA inbox as a recipient | M | H | All |
+
+**Form safety rules**
+
+- Never submitted: login, registration, password reset, checkout, payment,
+  unsubscribe, delete or account forms. At most one submission per form per run.
+- Newsletter forms are skipped by default: on Shopify a signup creates a
+  customer, on Klaviyo / Mailchimp it adds a list contact.
+- A real reCAPTCHA / hCaptcha can't be solved by a bot. Those forms are
+  reported **Blocked**, not Fail. Staging can use Google's test reCAPTCHA keys,
+  which always pass.
+- Shopify's contact form often shows a bot challenge, so it usually reports
+  Blocked.
 
 ---
 
@@ -290,7 +364,11 @@ never places an order.
 | EC-10 | Trust and policies | Payment icons, returns / shipping info near add-to-cart | P | L | EC |
 | EC-11 | Customer account | Login / register pages load (no submission) | A | M | EC |
 | EC-12 | Price consistency | Schema price = displayed price = cart price | A | H | EC |
-| EC-13 | Payment and order placement | Real or test-mode order, confirmation email | M | C | EC |
+| EC-13a | Checkout loads | Checkout shows item, price, total, shipping and payment sections, express buttons (Shop Pay, PayPal, Apple Pay). Nothing typed in | A | C | EC |
+| EC-13b | Checkout calculates | Dummy QA email + address: shipping rates appear, tax and total add up, payment methods listed. Stops before "Pay". Live only if QA ticks the box (Shopify keeps an abandoned checkout) | A | H | EC |
+| EC-13c | Test order | Only when the store is visibly in test mode (table below): test-card order, thank-you page, order number, confirmation email in the QA inbox | A | C | EC |
+| EC-13d | Cancel / refund test order | Cancels or refunds the EC-13c order through the admin API, if QA gives an admin API key | A | M | EC |
+| EC-13e | Real order on live | Real payment (low-value product or 100% discount code), then refund. Needs the client's permission | M | C | EC |
 
 Per-platform cart method:
 
@@ -300,7 +378,25 @@ Per-platform cart method:
 | WooCommerce | `/wp-json/wc/store/v1/products` | Store API `cart/add-item`, `GET cart` |
 | Magento 2 | sitemap / category page | Guest cart REST `/rest/V1/guest-carts` (or click through) |
 | BigCommerce | sitemap | Storefront `/api/storefront/carts` |
+| Wix Stores / Squarespace Commerce | sitemap / shop page | Click add-to-cart in the browser (no public cart API) |
 | Others | sitemap + Product schema | Click the add-to-cart button in the browser |
+
+**Test-mode signals for EC-13c.** If none is found, the tool stops at EC-13b and
+reports "test order skipped: store not in test mode".
+
+| Platform / gateway | Test-mode signal | Test payment |
+|---|---|---|
+| Shopify | Checkout shows the "test mode" banner (Bogus Gateway or Shopify Payments test mode) | Bogus card `1`, or test cards |
+| Stripe (Woo, Magento, custom) | Page key starts with `pk_test_` | `4242 4242 4242 4242` |
+| Razorpay | Key starts with `rzp_test_` | Razorpay test card / UPI `success@razorpay` |
+| PayPal | Sandbox domain or sandbox client ID | Sandbox buyer account |
+| WooCommerce / Magento offline methods | Cash on delivery / Check / Money order on staging | No card needed |
+
+**Limits:** Shopify's checkout and some gateways show hCaptcha or block
+headless browsers; that's reported **Blocked**, not Fail. 3-D Secure / OTP
+pop-ups can't be automated on real cards (test cards skip them). Checking the
+confirmation email needs a QA inbox the tool can read (IMAP or a service such
+as Mailosaur).
 
 ---
 
@@ -337,17 +433,45 @@ Per-platform cart method:
 | DR-04 | Page cache | `X-Drupal-Cache`, `X-Drupal-Dynamic-Cache` headers | A | M | DR |
 | DR-05 | Error messages | No PHP / Drupal errors shown to visitors | A | H | DR |
 
-**Joomla / PrestaShop / BigCommerce / Wix / Squarespace / Webflow**: version /
-exposure checks where the platform exposes them. Hosted builders (Wix,
-Squarespace, Webflow, Shopify, BigCommerce) skip server-level security checks
-the client can't change, and the report says so.
+| ID | Check | How | Auto | Sev | Applies |
+|---|---|---|---|---|---|
+| WX-01 | Free plan in use | Site at `*.wixsite.com/...` or the "made with Wix" ad banner shown | A | H | WX |
+| WX-02 | Custom domain connected | Not served from a `wixsite.com` address | A | H | WX |
+| WX-03 | Site published | Not Wix's "site not published / under construction" page | A | C | WX |
+| WX-04 | Template text left in | "I'm a paragraph. Click here to add your own text", "Add a Title", template stock images | A | H | WX |
+| WX-05 | Default SEO settings | Title like "Home \| My Site", site name "My Site", Wix default favicon | A | H | WX |
+| WX-06 | Search engines allowed | "Let search engines index" setting on (no `noindex`); sitemap lists all pages | A | C | WX |
+| WX-07 | Mobile layout | Separate mobile editor: overlapping / hidden elements, text cut off at 375 px | A | H | WX |
+| WX-08 | Cookie banner | Wix's consent banner on for EU / UK / India visitors | A | H | WX |
+| WX-09 | Apps detected | Wix Stores, Bookings, Forms, Members, Chat, Blog listed; each one's page loads | A | M | WX |
+| WX-10 | Wix Stores flow | Product → add to cart → cart → checkout by browser clicks | A | C | WX |
+| WX-11 | Wix Bookings flow | Booking page loads with available slots; stops before booking | A | H | WX |
+| WX-12 | Performance | Heavy Wix JS reported, with fixes Wix allows (image sizes, app count, animations) | A | M | WX |
+| SQ-01 | Trial / not published | Squarespace trial banner, "coming soon" or password lock page | A | C | SQ |
+| SQ-02 | Built-in domain | Served from `*.squarespace.com` instead of a custom domain | A | H | SQ |
+| SQ-03 | Template demo content | Template sample text, demo images, "Your Site Title" | A | H | SQ |
+| SQ-04 | SEO settings | Site title / description set; "hide from search engines" off | A | C | SQ |
+| SQ-05 | Commerce flow | Product → add to cart → cart → checkout by browser clicks | A | C | SQ |
+| SQ-06 | Cookie banner | Squarespace cookie banner on for EU / UK / India visitors | A | H | SQ |
+| SQ-07 | Mobile layout | Fluid Engine mobile view: overlap / hidden blocks at 375 px | A | H | SQ |
+| WF-01 | Staging domain public | `*.webflow.io` staging copy indexed or reachable without a password | A | H | WF |
+| WF-02 | Unpublished changes / badge | "Made in Webflow" badge on a paid plan; site not published to the custom domain | A | M | WF |
+| WF-03 | Template / Lorem content | Lorem ipsum, template CMS items, default Open Graph image | A | H | WF |
+| WF-04 | SEO settings | Per-page title / description set; "disable indexing" off on the live domain | A | C | WF |
+| WF-05 | Forms | Webflow form success / error states configured (see FORM-xx) | A | M | WF |
+| WF-06 | Interactions | Heavy IX2 animations: CLS / TBT impact reported | A | M | WF |
+| WF-07 | Ecommerce flow | Product → add to cart → cart → checkout by browser clicks | A | C | WF |
+
+**Joomla / PrestaShop / BigCommerce**: version / exposure checks where the
+platform exposes them. Hosted platforms report server-level checks as
+**Platform-managed (info)** (see section 2).
 
 ---
 
 ## 11. What a URL alone can't check (manual tick-boxes in every report)
 
-- Form submissions and the emails / notifications they send (FUN-10)
-- Real payment, order confirmation, refund (EC-13)
+- The site owner's own notification emails / CRM entries from forms (FORM-13), unless our QA inbox is added
+- Real payments on live, and refunds of them (EC-13e)
 - Logged-in areas, account pages, admin panel, B2B pricing
 - Screen-reader experience and full keyboard journeys (A11Y-14)
 - Content accuracy, tone, translations, legal wording
@@ -361,7 +485,8 @@ the client can't change, and the report says so.
 - **Summary**: detected platform / theme / version, overall score, score per
   category (Security, SEO, Performance, Accessibility, Functional, Responsive,
   Tracking, E-commerce), counts of critical / high / medium / low.
-- **Per check**: ID, status (pass / warn / fail / not applicable / manual),
+- **Per check**: ID, status (pass / warn / fail / blocked / platform-managed /
+  not applicable / manual),
   severity, the evidence (URL, element selector, header value, screenshot),
   why it matters, how to fix (platform-specific where possible).
 - **Manual checklist**: section 11 plus every **P** / **M** item for QA to tick.
@@ -404,5 +529,14 @@ the client can't change, and the report says so.
    need a container with browsers, not a serverless function.
 7. **Phase 1 scope**: suggested first release = sections 0, 1, 2a, 2b, 3, 4,
    5 (axe only), 6 (FUN-01 to FUN-07, FUN-13), 7 (RES-01 to RES-04), and the
-   PDF report. E-commerce flow, tracking / consent, history and visual
-   regression in phase 2.
+   PDF report, plus FORM-01 to FORM-10. E-commerce flow, form test
+   submissions, tracking / consent, history, visual regression and the
+   authorised deep scan in phase 2.
+8. **EC-13b on live**: may the tool fill a dummy address in a live store's
+   checkout, or only on staging?
+9. **QA inbox**: one shared mailbox the tool can read (IMAP or Mailosaur) for
+   order confirmations and form auto-replies?
+10. **Form test submissions on live** (FORM-11): allowed when QA ticks the box,
+    or staging only?
+11. **Deep scan**: offer DEEP-xx to clients at all, and who in Arista can start
+    one?

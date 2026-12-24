@@ -24,8 +24,11 @@ def inline(text):
 
 
 def split_row(line):
-    cells = line.strip().strip("|").split("|")
-    return [c.strip() for c in cells]
+    body = line.strip()
+    body = body[1:] if body.startswith("|") else body
+    body = body[:-1] if body.endswith("|") and not body.endswith("\\|") else body
+    cells = re.split(r"(?<!\\)\|", body)
+    return [c.strip().replace("\\|", "|") for c in cells]
 
 
 def is_sep(line):
@@ -233,7 +236,9 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
         <option value="WP">WordPress</option><option value="WC">WooCommerce</option>
         <option value="SH">Shopify</option><option value="MG">Magento</option>
         <option value="DR">Drupal</option><option value="JM">Joomla</option>
-        <option value="BC">BigCommerce</option><option value="NONE">Other / custom site</option>
+        <option value="BC">BigCommerce</option><option value="WX">Wix</option>
+        <option value="SQ">Squarespace</option><option value="WF">Webflow</option>
+        <option value="NONE">Other / custom site</option>
       </select>
       <select id="fAuto" aria-label="Automation">
         <option value="">Any automation</option><option value="A">A — fully automatic</option>
@@ -277,7 +282,7 @@ const KEY = 'website-check-qa-marks';
 let marks = JSON.parse(localStorage.getItem(KEY) || '{}');
 const $ = s => document.querySelector(s);
 
-const PLAT = { WP:['WP'], WC:['WC','WP','EC'], SH:['SH','EC'], MG:['MG','EC'], DR:['DR'], JM:['JM'], BC:['BC','EC'], NONE:[] };
+const PLAT = { WP:['WP'], WC:['WC','WP','EC'], SH:['SH','EC'], MG:['MG','EC'], DR:['DR'], JM:['JM'], BC:['BC','EC'], WX:['WX','EC'], SQ:['SQ','EC'], WF:['WF','EC'], NONE:[] };
 const sevKey = s => { const c = (s||'').trim()[0]; return 'CHML'.includes(c) && c ? c : 'info'; };
 const SEV_NAME = {C:'Critical',H:'High',M:'Medium',L:'Low',info:'Info'};
 const tokens = a => a.split(/[,\s]+/).filter(Boolean);
