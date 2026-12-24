@@ -284,8 +284,8 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:30px}
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><h1>__TITLE__</h1><p>Paste a URL → detect the platform → run every check that applies → one report.</p>
-<div class="dl"><a href="QA-CHECKLIST.xlsx" download>Download Excel</a><a href="QA-CHECKLIST.pdf" target="_blank" rel="noopener">Open PDF</a><a href="https://github.com/param-arista/siteProof" target="_blank" rel="noopener">GitHub repo</a></div></div></header>
+<header class="top"><div class="wrap"><h1>__TITLE__</h1><p>Every check SiteProof runs, with how-to steps per platform. Sites are scanned in the SiteProof app, not on this page.</p>
+</div></header>
 <div class="wrap">
   <div class="stats" id="stats"></div>
 
@@ -378,7 +378,7 @@ function urlHint(){
   const site = v.replace(/</g,'&lt;');
   box.innerHTML = APP_URL
     ? `This box only searches the checklist. To check <b>${site}</b>, <a href="${APP_URL}/?url=${encodeURIComponent(v)}" target="_blank" rel="noopener">open the SiteProof scanner →</a>`
-    : `This box only searches the checklist — it doesn't scan sites. To check <b>${site}</b>, use the SiteProof scanner app (being set up; ask the team for its link, or run it locally — see the README on GitHub).`;
+    : `This box only searches the checklist — it doesn't scan sites. To check <b>${site}</b>, use the SiteProof scanner app — ask the team for its link.`;
   box.hidden = false;
 }
 function matches(c){
