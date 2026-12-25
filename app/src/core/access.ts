@@ -60,7 +60,8 @@ const PASSWORD_INPUT = 'input[type="password"]';
 export async function unlock(origin: string, need: AccessNeed, secrets: AccessSecrets, browser: BrowserHandle): Promise<string | null> {
   if (need.kind !== 'password' || !secrets.sitePassword) return null;
   const target = need.passwordUrl ?? `${origin}/`;
-  const context = await browser.newContext();
+  // the password form is POSTed to the site on purpose, so this context may send writes
+  const context = await browser.newContext({ allowWrites: true });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);

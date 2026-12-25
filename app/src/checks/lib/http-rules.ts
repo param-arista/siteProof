@@ -48,9 +48,20 @@ export function median(values: number[]): number {
   return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
 }
 
+/**
+ * Same as /<title[^>]*>([\s\S]*?)<\/title>/i, linear: only the first "<title"
+ * can match (a later one finds no ">" or closing tag the first didn't). The
+ * regex rescanned the rest of the page from every unclosed "<title".
+ */
 export function htmlTitle(html: string): string {
-  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  return m ? m[1].replace(/\s+/g, ' ').trim() : '';
+  const open = /<title/i.exec(html);
+  if (!open) return '';
+  const gt = html.indexOf('>', open.index + 6);
+  if (gt === -1) return '';
+  const close = /<\/title>/gi;
+  close.lastIndex = gt + 1;
+  const c = close.exec(html);
+  return c ? html.slice(gt + 1, c.index).replace(/\s+/g, ' ').trim() : '';
 }
 
 export interface Baseline { status: number; length: number; title: string; finalUrl?: string }

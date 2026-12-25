@@ -5,6 +5,7 @@
  * first useful child). One page of each kind first, then the rest.
  */
 import type { Detection, HttpClient, HttpResponse, PageKind, Platform } from './types.js';
+import { capHtml, elementBlocks, removeComments, replaceBlocks, stripTags as stripMarkup } from './html-scan.js';
 
 export interface Candidate {
   url: string;
@@ -78,29 +79,33 @@ export function classifyUrl(raw: string, platform: Platform, text = '', source: 
 }
 
 function stripTags(s: string): string {
-  return s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  return stripMarkup(s, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** Links from the home page; links inside <nav>/<header>/<footer> are marked "nav". Pure. */
 export function extractLinks(page: string, baseUrl: string): Candidate[] {
-  // links written inside scripts / templates / code samples aren't real links
-  const html = page
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|template|textarea|pre|code)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-  const regions: [number, number][] = [];
-  for (const m of html.matchAll(/<(nav|header|footer)\b[\s\S]*?<\/\1>/gi)) regions.push([m.index!, m.index! + m[0].length]);
-  const inRegion = (i: number) => regions.some(([a, b]) => i >= a && i < b);
+  // links written inside scripts / templates / code samples aren't real links.
+  // Linear scans, not lazy regexes: a page of unclosed "<nav " / "<a>" made those quadratic.
+  const noComments = removeComments(capHtml(page), ' ');
+  const html = replaceBlocks(noComments, elementBlocks(noComments, ['script', 'style', 'template', 'textarea', 'pre', 'code']), () => ' ');
+  // nav regions come in document order and don't overlap; so do the links
+  const regions = elementBlocks(html, ['nav', 'header', 'footer'], { openTag: false });
+  let r = 0;
+  const inRegion = (i: number) => {
+    while (r < regions.length && regions[r].end <= i) r++;
+    return r < regions.length && i >= regions[r].start;
+  };
   const out: Candidate[] = [];
-  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-    const attrs = m[1];
+  for (const b of elementBlocks(html, ['a'])) {
+    const attrs = html.slice(b.start + 2, b.openEnd - 1);
     const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
     const value = (href?.[1] ?? href?.[2] ?? href?.[3] ?? '').trim();
     if (!value || /[{}$<>`]/.test(value) || /^(#|mailto:|tel:|javascript:|sms:|whatsapp:)/i.test(value)) continue;
     if (/\brel=["'][^"']*nofollow/i.test(attrs) && /logout|cart\/add/i.test(value)) continue;
     let url: string;
     try { const u = new URL(value.replace(/&amp;/g, '&'), baseUrl); u.hash = ''; url = u.toString(); } catch { continue; }
-    const label = /aria-label=["']([^"']+)["']/i.exec(attrs)?.[1] ?? stripTags(m[2]);
-    out.push({ url, text: label.slice(0, 80), source: inRegion(m.index!) ? 'nav' : 'body' });
+    const label = /aria-label=["']([^"']+)["']/i.exec(attrs)?.[1] ?? stripTags(html.slice(b.openEnd, b.closeStart));
+    out.push({ url, text: label.slice(0, 80), source: inRegion(b.start) ? 'nav' : 'body' });
   }
   return out;
 }
@@ -108,13 +113,15 @@ export function extractLinks(page: string, baseUrl: string): Candidate[] {
 /** <loc> values of a sitemap or sitemap index. Pure. */
 export function parseSitemap(xml: string): { isIndex: boolean; locs: string[] } {
   const isIndex = /<sitemapindex\b/i.test(xml);
-  const locs = [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)\s*(?:\]\]>)?\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, '&'));
+  // one \s* on each side of the optional CDATA markers: two adjacent \s* split a long whitespace run k² ways
+  const locs = [...capHtml(xml).matchAll(/<loc>\s*(?:<!\[CDATA\[\s*)?([^<\]\s]+)\s*(?:\]\]>\s*)?<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, '&'));
   return { isIndex, locs };
 }
 
 /** Sitemap: lines in robots.txt. Pure. */
 export function robotsSitemaps(robots: string): string[] {
-  return [...robots.matchAll(/^\s*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]);
+  // leading blanks stay on the line: ^\s* crossed newlines, so every line of a blank run rescanned the rest
+  return [...capHtml(robots).matchAll(/^[^\S\n\r\u2028\u2029]*sitemap\s*:\s*(\S+)/gim)].map((m) => m[1]);
 }
 
 /** Picks home + up to max-1 pages: one of each kind first, nav links preferred, then the rest. Pure. */

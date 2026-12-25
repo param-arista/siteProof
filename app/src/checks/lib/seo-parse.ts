@@ -4,6 +4,7 @@
  * here is covered by test/seo.test.ts.
  */
 import * as cheerio from 'cheerio';
+import { matchByGroup } from '../../core/html-scan.js';
 
 export interface JsonLdBlock {
   raw: string;
@@ -213,7 +214,8 @@ export function saysNoindex(value: string | undefined | null): boolean {
 export function linkHeaderCanonical(link: string | undefined): string | null {
   if (!link) return null;
   for (const part of link.split(/,(?=\s*<)/)) {
-    const m = /<([^>]+)>\s*;(.*)$/.exec(part.trim());
+    // same as /<([^>]+)>\s*;(.*)$/.exec(), without retrying every "<" of an unclosed run
+    const m = matchByGroup(part.trim(), /</g, /<([^>]+)>\s*;(.*)$/, { needsStop: true, first: true })[0];
     if (m && /rel\s*=\s*"?canonical"?/i.test(m[2])) return m[1];
   }
   return null;

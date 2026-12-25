@@ -1,7 +1,7 @@
 /**
  * Report exports: JSON (raw record), CSV (one row per check, for Excel / Jira) and
  * PDF (the print version of the report page, public/report.html?id=…&print=1, rendered in Chrome).
- * Scan records never hold secrets, so nothing here needs redacting.
+ * Scan records never hold secrets; the owner / share hashes are stripped by publicRecord().
  */
 import { sharedBrowser } from '../core/browser.js';
 import type { FixHint, FixWhere, ScanRecord, Status } from '../core/types.js';
@@ -21,8 +21,14 @@ const STATUS_WORDS: Record<Status, string> = {
 const SEVERITY_WORDS: Record<string, string> = { C: 'Critical', H: 'High', M: 'Medium', L: 'Low', I: 'Info' };
 const AUTO_WORDS: Record<string, string> = { A: 'Automatic', P: 'Automatic flag, person confirms', M: 'Manual' };
 
+/** The record as clients may see it: no owner / share hashes. */
+export function publicRecord(rec: ScanRecord): Omit<ScanRecord, 'ownerHash' | 'shareHash'> {
+  const { ownerHash: _o, shareHash: _s, ...rest } = rec;
+  return rest;
+}
+
 export function toJson(rec: ScanRecord): string {
-  return JSON.stringify(rec, null, 2);
+  return JSON.stringify(publicRecord(rec), null, 2);
 }
 
 /** Quote a CSV cell; cells that start like a formula are prefixed so Excel shows them as text. */
@@ -84,11 +90,43 @@ export function toCsv(rec: ScanRecord): string {
 
 const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
 
+/** Recent PDFs (a handful, they are 1–3 MB each), keyed by scan + version + variant. */
+const pdfCache = new Map<string, Buffer>();
+const PDF_CACHE_SIZE = 4;
+/** One PDF render at a time: each opens a Chrome tab, too much for a small server in parallel. */
+let pdfChain: Promise<unknown> = Promise.resolve();
+
+/** Changes whenever the record does (a re-run gets a new finishedAt / results). */
+export const pdfKey = (rec: ScanRecord, variant: string) =>
+  `${rec.id}|${variant}|${rec.state}|${rec.finishedAt ?? ''}|${rec.results.length}|${rec.summary?.score ?? ''}`;
+
+/**
+ * Cached, serialised PDF render. `cookie` lets the print page (which fetches the record over
+ * HTTP) read this one scan without the visitor's own cookies.
+ */
+export function cachedPdf(rec: ScanRecord, baseUrl: string, cookie: { name: string; value: string }, variant: string): Promise<Buffer> {
+  const key = pdfKey(rec, variant);
+  const hit = pdfCache.get(key);
+  if (hit) { pdfCache.delete(key); pdfCache.set(key, hit); return Promise.resolve(hit); }
+  const job = pdfChain.catch(() => {}).then(async () => {
+    const again = pdfCache.get(key); // rendered while this request waited
+    if (again) return again;
+    const pdf = await toPdf(rec, baseUrl, cookie);
+    for (const k of pdfCache.keys()) if (k.startsWith(`${rec.id}|${variant}|`)) pdfCache.delete(k);
+    pdfCache.set(key, pdf);
+    while (pdfCache.size > PDF_CACHE_SIZE) pdfCache.delete(pdfCache.keys().next().value as string);
+    return pdf;
+  });
+  pdfChain = job;
+  return job;
+}
+
 /** Renders the print version of the report in Chrome and returns an A4 PDF. */
-export async function toPdf(rec: ScanRecord, baseUrl: string): Promise<Buffer> {
+export async function toPdf(rec: ScanRecord, baseUrl: string, cookie?: { name: string; value: string }): Promise<Buffer> {
   const browser = await sharedBrowser();
   const context = await browser.newContext({ viewport: { width: 1100, height: 1400 } });
   try {
+    if (cookie) await context.addCookies([{ ...cookie, url: baseUrl, httpOnly: true, sameSite: 'Strict' }]);
     const page = await context.newPage();
     await page.goto(`${baseUrl}/report.html?id=${encodeURIComponent(rec.id)}&print=1`, { waitUntil: 'load', timeout: 30000 });
     await page.waitForSelector('body[data-ready="1"]', { timeout: 45000 });

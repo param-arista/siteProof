@@ -8,8 +8,8 @@
  * Functions passed to page.evaluate run in the browser: self-contained only.
  */
 import { guardBrowserContext } from '../../core/ssrf.js';
-import { chromium, devices, firefox, webkit, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright';
-import { chromeLaunchOptions } from '../../core/browser.js';
+import { devices, firefox, webkit, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright';
+import { closeOnAbort, guardWebSockets, launchChromium, minimalEnv } from '../../core/browser.js';
 import { config } from '../../core/config.js';
 import type { AccessSecrets, Artifacts } from '../../core/types.js';
 import { decodePng, encodePng, thumbSize, toGreyThumb, type RawImage } from './devices-png.js';
@@ -23,10 +23,11 @@ type W = any;
 
 const NAME_SHIM = 'globalThis.__name = globalThis.__name || function (f) { return f; };';
 
+/** Starts an engine with a minimal environment (no server secrets / API keys in the browser). */
 export async function launchEngine(engine: Engine): Promise<Browser> {
-  if (engine === 'chromium') return chromium.launch({ headless: true, ...chromeLaunchOptions(), args: ['--disable-dev-shm-usage'] });
-  if (engine === 'firefox') return firefox.launch({ headless: true });
-  return webkit.launch({ headless: true });
+  if (engine === 'chromium') return launchChromium();
+  if (engine === 'firefox') return firefox.launch({ headless: true, env: minimalEnv() });
+  return webkit.launch({ headless: true, env: minimalEnv() });
 }
 
 function cookiesFor(origin: string, header?: string) {
@@ -47,10 +48,12 @@ export async function comboContext(browser: Browser, combo: Combo, origin: strin
     ...(combo.viewport ? { viewport: combo.viewport } : {}),
     userAgent: `${combo.userAgent ?? (desc as { userAgent?: string }).userAgent ?? config.userAgent} SiteProof/0.1`.replace(/(SiteProof\/0\.1)\s+SiteProof\/0\.1$/, '$1'),
     httpCredentials: secrets.basicUser !== undefined ? { username: secrets.basicUser, password: secrets.basicPass ?? '', origin } : undefined,
+    serviceWorkers: 'block', // a service worker's fetches would skip the router (and the SSRF guard)
   };
   if (combo.engine === 'firefox') { delete opts.isMobile; opts.hasTouch = false; }
   const context = await browser.newContext(opts);
   await guardBrowserContext(context);
+  await guardWebSockets(context);
   const cookies = cookiesFor(origin, secrets.cookieHeader);
   if (cookies.length) await context.addCookies(cookies);
   await context.addInitScript(NAME_SHIM);
@@ -485,7 +488,7 @@ export interface ComboJob {
 }
 
 /** Opens one page in one combination and measures everything. Never throws. */
-export async function runCombo(browser: Browser, job: ComboJob, ctx: { origin: string; secrets: AccessSecrets; artifacts: Artifacts }): Promise<{ run: ComboRun; thumb?: RawImage }> {
+export async function runCombo(browser: Browser, job: ComboJob, ctx: { origin: string; secrets: AccessSecrets; artifacts: Artifacts; signal?: AbortSignal }): Promise<{ run: ComboRun; thumb?: RawImage }> {
   const { combo, url, pageIndex, isHome } = job;
   const run: ComboRun = {
     combo, page: url, pageIndex, loaded: false, status: 0, loadMs: 0, jsErrors: [], consoleErrors: [], overflowPx: 0,
@@ -494,7 +497,9 @@ export async function runCombo(browser: Browser, job: ComboJob, ctx: { origin: s
   let context: BrowserContext | undefined;
   let thumb: RawImage | undefined;
   try {
+    if (ctx.signal?.aborted) throw new Error('Stopped: the check ran out of time');
     context = await comboContext(browser, combo, ctx.origin, ctx.secrets);
+    closeOnAbort(context, ctx.signal); // the check timed out: stop this tab now, not after its own timeouts
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     let phase: 'load' | 'after' = 'load';

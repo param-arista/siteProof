@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { mergeRendered } from '../checks/detection.js';
 import { MODULES } from '../checks/index.js';
 import { accessNeeded, unlock } from './access.js';
-import { createBrowserHandle } from './browser.js';
+import { createBrowserHandle, runWithSignal } from './browser.js';
 import { config } from './config.js';
 import { capturePage } from './crawl.js';
 import { detectPlatform } from './detect.js';
@@ -30,16 +30,20 @@ export const PLATFORM_MANAGED_IDS = new Set([
   'HTTP-08', 'HTTP-09', 'HTTP-10',
 ]);
 
+/** https:// added if missing, #fragment and any user:password@ dropped (never stored or listed). */
 export function normalizeUrl(input: string): string {
   let s = input.trim();
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
   const u = new URL(s);
   u.hash = '';
+  u.username = '';
+  u.password = '';
   return u.toString();
 }
 
-export function newScanRecord(url: string): ScanRecord {
+export function newScanRecord(url: string, ownerHash?: string): ScanRecord {
   return {
+    ...(ownerHash ? { ownerHash } : {}),
     id: `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`,
     url,
     state: 'queued',
@@ -51,10 +55,14 @@ export function newScanRecord(url: string): ScanRecord {
   };
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+/** Rejects after `ms`; `onTimeout` runs first so the work itself can be told to stop. */
+function withTimeout<T>(p: Promise<T>, ms: number, label: string, onTimeout?: () => void): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<T>((_, rej) => {
-    timer = setTimeout(() => rej(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+    timer = setTimeout(() => {
+      try { onTimeout?.(); } catch { /* stopping is best effort */ }
+      rej(new Error(`${label} timed out after ${ms / 1000}s`));
+    }, ms);
   });
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
@@ -84,11 +92,21 @@ export function applies(appliesTo: string[], d: Detection): boolean {
   return appliesTo.some((a) => codes.has(a));
 }
 
-async function runModule(mod: CheckModule, ctx: ScanContext, timings?: Record<string, number>): Promise<CheckResult[]> {
+/**
+ * Runs one module with its own stop signal (ctx.signal, and the current signal every
+ * browser context opened through ctx.browser follows). The signal fires when the module
+ * times out — withTimeout alone only stops waiting — and again when it has finished, so
+ * nothing it left running (tabs, Firefox / WebKit, loops) outlives it or the scan.
+ * Module timings are recorded here only (each module has its own clock).
+ */
+export async function runModule(mod: CheckModule, ctx: ScanContext, timings?: Record<string, number>): Promise<CheckResult[]> {
   const t0 = Date.now();
+  const stop = new AbortController();
+  const modCtx: ScanContext = { ...ctx, signal: stop.signal };
   try {
-    return await withTimeout(mod.run(ctx), mod.timeoutMs ?? 120_000, mod.name);
+    return await withTimeout(runWithSignal(stop.signal, () => mod.run(modCtx)), mod.timeoutMs ?? 120_000, mod.name, () => stop.abort(new Error(`${mod.name} timed out`)));
   } finally {
+    if (!stop.signal.aborted) stop.abort(new Error(`${mod.name} finished`));
     if (timings) timings[`module: ${mod.name}`] = Math.round((Date.now() - t0) / 100) / 10;
   }
 }
@@ -141,9 +159,17 @@ export interface ScanHooks {
 export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options: ScanOptions, hooks: ScanHooks): Promise<void> {
   const secrets: AccessSecrets = { ...secretsIn };
   rec.timings = {};
+  // Phase timings for the sequential phases only (opening, discovery, page loads, "checks"):
+  // `lap` closes the current phase and opens the next. Progress messages shown while modules
+  // run in parallel use `say`, which never touches the clock — module times come from runModule.
   let mark = Date.now(), markName = 'start';
-  const lap = (name: string) => { const now = Date.now(); rec.timings![markName] = Math.round((now - mark) / 100) / 10; mark = now; markName = name; };
-  const step = async (s: string, pct: number) => { lap(s.replace(/ \(\d+ of \d+\)$/, '')); rec.progress = { step: s, pct }; await hooks.update(rec); };
+  const lap = (name: string) => {
+    const now = Date.now();
+    rec.timings![markName] = Math.round(((rec.timings![markName] ?? 0) + (now - mark) / 1000) * 10) / 10;
+    mark = now; markName = name;
+  };
+  const progress = async (s: string, pct: number) => { rec.progress = { step: s, pct }; await hooks.update(rec); };
+  const step = async (s: string, pct: number) => { lap(s.replace(/ \(\d+ of \d+\)$/, '')); await progress(s, pct); };
   const log = (m: string) => hooks.log?.(`[${rec.id}] ${m}`);
   rec.state = 'running';
   rec.access = undefined;
@@ -228,6 +254,7 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     const raw: CheckResult[] = (await Promise.all(light.map((m) => runModuleSafe(m, ctx, rec.timings)))).flat();
     // Heavy groups run side by side (each in its own browser tabs); the Lighthouse speed test
     // runs on its own afterwards, because other work at the same time would skew its timings.
+    lap('Running browser checks');
     const alone = heavy.filter((m) => m.name === 'Performance' && options.lighthouse);
     const together = heavy.filter((m) => !alone.includes(m));
     const width = Math.max(1, config.heavyParallel);
@@ -235,7 +262,8 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     const active = new Set<string>();
     let done = 0;
     const total = heavy.length;
-    const say = () => step(`Running ${[...active].join(', ').replace(/, ([^,]*)$/, ' and $1')} checks`, 50 + Math.round((done / Math.max(total, 1)) * 45));
+    // progress only: the heavy modules overlap, so their times come from runModule, not lap()
+    const say = () => progress(`Running ${[...active].join(', ').replace(/, ([^,]*)$/, ' and $1')} checks`, 50 + Math.round((done / Math.max(total, 1)) * 45));
     const worker = async () => {
       for (let m = waiting.shift(); m; m = waiting.shift()) {
         active.add(m.name); await say();
@@ -265,20 +293,26 @@ export async function runScan(rec: ScanRecord, secretsIn: AccessSecrets, options
     rec.error = e instanceof BlockedTargetError ? e.message : (e as Error).message;
     rec.finishedAt = new Date().toISOString();
     log(`Scan failed: ${(e as Error).stack ?? e}`);
-    await hooks.update(rec);
+    // a failing save here must not reject the queue job (Node exits on unhandled rejections)
+    try { await hooks.update(rec); } catch (e2) { log(`Couldn't save the failed scan: ${(e2 as Error).message}`); }
   }
 }
 
 /** Simple queue so only N scans run at once. */
 const queue: (() => Promise<void>)[] = [];
 let running = 0;
+/** Scans waiting for a free slot (not counting the ones running). */
+export const queuedCount = () => queue.length;
 export function enqueue(job: () => Promise<void>) {
   queue.push(job);
   const pump = () => {
     while (running < config.maxConcurrentScans && queue.length) {
       const next = queue.shift()!;
       running++;
-      next().finally(() => { running--; pump(); });
+      Promise.resolve()
+        .then(next)
+        .catch((e) => { console.error('Scan job failed:', e); })
+        .finally(() => { running--; pump(); });
     }
   };
   pump();

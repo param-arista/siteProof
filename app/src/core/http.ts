@@ -1,6 +1,21 @@
+import { Agent, fetch as undiciFetch } from 'undici';
 import { config } from './config.js';
-import { assertPublicTarget } from './ssrf.js';
+import { assertPublicTarget, safeLookup } from './ssrf.js';
 import type { AccessSecrets, HttpClient, HttpRequestOptions, HttpResponse } from './types.js';
+
+/**
+ * Every outbound request from the scanner goes through this dispatcher: its
+ * lookup re-checks each resolved address at connect time, so a host can't pass
+ * assertPublicTarget with a public IP and then rebind to a private one.
+ * (IP-literal hosts skip lookup; assertPublicTarget covers those.)
+ */
+export const guardedDispatcher = new Agent({ connect: { lookup: safeLookup } });
+
+/** fetch() pinned to the SSRF-guarded dispatcher. */
+export function guardedFetch(url: string, init: Omit<NonNullable<Parameters<typeof undiciFetch>[1]>, 'dispatcher'> = {}) {
+  return undiciFetch(url, { ...init, dispatcher: guardedDispatcher });
+}
+type FetchResponse = Awaited<ReturnType<typeof undiciFetch>>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -11,7 +26,7 @@ function failed(url: string, error: string, started: number): HttpResponse {
   };
 }
 
-async function readCapped(res: Response, maxBytes: number): Promise<string> {
+async function readCapped(res: FetchResponse, maxBytes: number): Promise<string> {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -33,6 +48,7 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
  */
 export function createHttpClient(origin: string, secrets: AccessSecrets): HttpClient {
   const scanHost = new URL(origin).host;
+  const scanOrigin = new URL(origin).origin;
   const cache = new Map<string, Promise<HttpResponse>>();
   let last = 0;
 
@@ -43,7 +59,7 @@ export function createHttpClient(origin: string, secrets: AccessSecrets): HttpCl
     if (wait > 0) await sleep(wait);
   }
 
-  async function once(url: string, opts: HttpRequestOptions, started: number): Promise<{ res?: Response; error?: string; ttfb: number }> {
+  async function once(url: string, opts: HttpRequestOptions, started: number): Promise<{ res?: FetchResponse; error?: string; ttfb: number }> {
     const u = new URL(url);
     await assertPublicTarget(url);
     await pace(u.host);
@@ -53,14 +69,16 @@ export function createHttpClient(origin: string, secrets: AccessSecrets): HttpCl
       'accept-language': 'en',
       ...opts.headers,
     };
-    if (u.host === scanHost) {
+    // Credentials only to the exact scan origin (scheme + host + port): never to
+    // another host, and never in cleartext after an https → http redirect.
+    if (u.origin === scanOrigin) {
       if (secrets.basicUser !== undefined && !headers.authorization) {
         headers.authorization = 'Basic ' + Buffer.from(`${secrets.basicUser}:${secrets.basicPass ?? ''}`).toString('base64');
       }
       if (secrets.cookieHeader && !headers.cookie) headers.cookie = secrets.cookieHeader;
     }
     try {
-      const res = await fetch(url, {
+      const res = await guardedFetch(url, {
         method: opts.method ?? 'GET',
         headers,
         body: opts.body,
@@ -70,6 +88,7 @@ export function createHttpClient(origin: string, secrets: AccessSecrets): HttpCl
       return { res, ttfb: Date.now() - started };
     } catch (e) {
       const err = e as Error & { cause?: { code?: string; message?: string } };
+      if (err.cause?.code === 'EBLOCKED') return { error: err.cause.message ?? 'blocked', ttfb: 0 };
       return { error: err.cause?.code ?? err.cause?.message ?? err.name ?? String(e), ttfb: 0 };
     }
   }

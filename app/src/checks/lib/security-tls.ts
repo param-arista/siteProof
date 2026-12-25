@@ -1,10 +1,12 @@
 /**
  * TLS probes for SEC-01..03 and HTTP-09 (ALPN). Uses node:tls directly, so
- * every caller must run assertPublicTarget first (done here).
+ * every caller must run assertPublicTarget first (done here), and each socket
+ * resolves through safeLookup so a DNS rebind between the two can't reach a
+ * private address.
  */
 import { checkServerIdentity, connect, type DetailedPeerCertificate, type SecureVersion } from 'node:tls';
 import { isIP } from 'node:net';
-import { assertPublicTarget } from '../../core/ssrf.js';
+import { assertPublicTarget, safeLookup } from '../../core/ssrf.js';
 
 export interface CertInfo {
   authorized: boolean;
@@ -34,7 +36,7 @@ export async function readCertificate(host: string, port: number, timeoutMs = 80
   try { await assertPublicTarget(`https://${host}:${port}/`); } catch (e) { return { ok: false, error: (e as Error).message }; }
   return new Promise((resolve) => {
     const socket = connect({
-      host, port, servername: isIP(host) ? undefined : host, rejectUnauthorized: false,
+      host, port, servername: isIP(host) ? undefined : host, rejectUnauthorized: false, lookup: safeLookup,
       ALPNProtocols: ['h2', 'http/1.1'], timeout: timeoutMs,
     });
     const done = (r: TlsProbe) => { socket.destroy(); resolve(r); };
@@ -65,7 +67,7 @@ export async function readCertificate(host: string, port: number, timeoutMs = 80
       });
     });
     socket.once('timeout', () => done({ ok: false, error: 'timeout' }));
-    socket.once('error', (e: NodeJS.ErrnoException) => done({ ok: false, error: e.code ?? e.message }));
+    socket.once('error', (e: NodeJS.ErrnoException) => done({ ok: false, error: e.code === 'EBLOCKED' ? e.message : e.code ?? e.message }));
   });
 }
 
@@ -76,7 +78,7 @@ export async function supportsTlsVersion(host: string, port: number, version: Se
     let socket;
     try {
       socket = connect({
-        host, port, servername: isIP(host) ? undefined : host, rejectUnauthorized: false,
+        host, port, servername: isIP(host) ? undefined : host, rejectUnauthorized: false, lookup: safeLookup,
         minVersion: version, maxVersion: version, ciphers: 'DEFAULT@SECLEVEL=0', timeout: timeoutMs,
       });
     } catch {
@@ -88,7 +90,7 @@ export async function supportsTlsVersion(host: string, port: number, version: Se
     s.once('timeout', () => done(null));
     s.once('error', (e: NodeJS.ErrnoException) => {
       // refused / reset = server rejected the version; other local errors = unknown
-      if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(e.code ?? '')) return done(null);
+      if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EBLOCKED/.test(e.code ?? '')) return done(null);
       done(false);
     });
   });

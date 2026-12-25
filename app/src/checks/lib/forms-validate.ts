@@ -5,11 +5,14 @@
  * SAFETY: before the page loads, every request that isn't a GET is aborted,
  * and after the first load every navigation (a GET form submission, a
  * redirect to a thank-you page) and every websocket is aborted too. Service
- * worker registration is disabled so nothing can slip past the router.
+ * workers are blocked (context option + register() stub) so nothing can slip past
+ * the router; websockets to private / internal hosts are never connected.
  * Nothing typed here can reach the site.
  */
 import type { Page, Locator, Route } from 'playwright';
 import type { BrowserHandle, Artifacts } from '../../core/types.js';
+import { currentSignal } from '../../core/browser.js';
+import { isBlockedBrowserUrl } from '../../core/ssrf.js';
 import { judgeAccessibility, judgeValidation, type PhaseResult } from './forms-judge.js';
 
 export interface BlockedRequest { phase: string; method: string; url: string; navigation: boolean; submission: boolean }
@@ -163,7 +166,10 @@ export async function testFormValidation(
   shotName: string,
 ): Promise<ValidationOutcome> {
   const blocked: BlockedRequest[] = [];
+  // the forms check ran out of time: don't open another tab
+  if (currentSignal()?.aborted) return { status: 'page_failed', blocked, error: 'Stopped: the check ran out of time' };
   const { page, context } = await browser.newPage();
+  const wsCache = new Map<string, Promise<boolean>>();
   let loaded = false;
   let phaseName = 'load';
   const pageHost = new URL(pageUrl).host;
@@ -190,8 +196,10 @@ export async function testFormValidation(
       }
       return route.fallback();
     });
-    await context.routeWebSocket(/.*/, (ws) => {
-      if (loaded) { blocked.push({ phase: phaseName, method: 'WEBSOCKET', url: ws.url().slice(0, 300), navigation: false, submission: false }); ws.close(); return; }
+    // replaces the handle's websocket guard on this context, so it repeats the private-host check
+    await context.routeWebSocket(/.*/, async (ws) => {
+      if (loaded) { blocked.push({ phase: phaseName, method: 'WEBSOCKET', url: ws.url().slice(0, 300), navigation: false, submission: false }); await ws.close().catch(() => {}); return; }
+      if (await isBlockedBrowserUrl(ws.url(), wsCache).catch(() => true)) { await ws.close({ code: 1008, reason: 'blocked by SiteProof' }).catch(() => {}); return; }
       ws.connectToServer();
     });
 

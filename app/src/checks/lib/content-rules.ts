@@ -146,8 +146,48 @@ export function visibleText(html: string): string {
   return ($('body').length ? $('body').text() : $.root().text()).replace(/\s+/g, ' ').trim();
 }
 
-/** Placeholder / demo phrases left over from themes, builders and page templates. */
-export const PLACEHOLDER_PATTERNS: { label: string; re: RegExp }[] = [
+const isWordChar = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+const isLocalChar = (c: number) => isWordChar(c) || c === 46 || c === 43 || c === 45; // [\w.+-]
+const DEMO_LOCAL_WORDS = ['email', 'your', 'info', 'name', 'test']; // longest first: leftmost start wins
+
+/**
+ * Same result as DEMO_EMAIL.exec(text), in linear time. Both alternatives end
+ * their local part right before an "@", so each "@" is checked once, walking
+ * back over the run of [\w.+-] in front of it; the regex instead retried every
+ * word boundary of a long "a.a.a…" run (quadratic).
+ */
+function findDemoEmail(text: string): { index: number; 0: string } | null {
+  const exampleTail = /@example\.(com|org|net)\b/iy;
+  const wordTail = /@(your)?(domain|email|website|company)\.(com|org|net)\b/iy;
+  for (let at = text.indexOf('@'), floor = 0; at !== -1; floor = at + 1, at = text.indexOf('@', at + 1)) {
+    let a = at;
+    while (a > floor && isLocalChar(text.charCodeAt(a - 1))) a--;
+    let best: { index: number; end: number } | null = null;
+    exampleTail.lastIndex = at;
+    const ex = exampleTail.exec(text);
+    if (ex) {
+      // \b[\w.+-]+ : the leftmost word boundary in the run
+      for (let k = a; k < at; k++) {
+        if (isWordChar(text.charCodeAt(k - 1)) !== isWordChar(text.charCodeAt(k))) { best = { index: k, end: at + ex[0].length }; break; }
+      }
+    }
+    wordTail.lastIndex = at;
+    const wt = wordTail.exec(text);
+    if (wt) {
+      for (const w of DEMO_LOCAL_WORDS) {
+        const k = at - w.length;
+        if (k < a || text.slice(k, at).toLowerCase() !== w || isWordChar(text.charCodeAt(k - 1))) continue;
+        if (!best || k < best.index) best = { index: k, end: at + wt[0].length };
+        break;
+      }
+    }
+    if (best) return { index: best.index, 0: text.slice(best.index, best.end) };
+  }
+  return null;
+}
+
+/** Placeholder / demo phrases left over from themes, builders and page templates. `find` replaces `re.exec` where the regex is too slow on hostile text. */
+export const PLACEHOLDER_PATTERNS: { label: string; re: RegExp; find?: (text: string) => { index: number; 0: string } | null }[] = [
   { label: 'Lorem ipsum', re: /\blorem ipsum\b|\bdolor sit amet\b|\bconsectetur adipiscing\b/i },
   { label: 'Sample product', re: /\bsample product\b/i },
   { label: 'Sample page', re: /\bsample page\b/i },
@@ -156,7 +196,7 @@ export const PLACEHOLDER_PATTERNS: { label: string; re: RegExp }[] = [
   { label: '"Add a Title"', re: /\badd a title\b/i },
   { label: '"I\'m a paragraph" (Wix)', re: /\bi['’]m a (paragraph|title)\b/i },
   { label: '"Your Site Title"', re: /\byour (site|website) title\b/i },
-  { label: 'Demo email address', re: /\b[\w.+-]+@example\.(com|org|net)\b|\b(your|info|email|name|test)@(your)?(domain|email|website|company)\.(com|org|net)\b/i },
+  { label: 'Demo email address', re: /\b[\w.+-]+@example\.(com|org|net)\b|\b(your|info|email|name|test)@(your)?(domain|email|website|company)\.(com|org|net)\b/i, find: findDemoEmail },
   { label: '"Your Company Name"', re: /\byour company name\b|\bcompany name here\b/i },
 ];
 
@@ -170,7 +210,7 @@ export function findPlaceholders(html: string): PlaceholderHit[] {
   const text = visibleText(html);
   const hits: PlaceholderHit[] = [];
   for (const p of PLACEHOLDER_PATTERNS) {
-    const m = p.re.exec(text);
+    const m = p.find ? p.find(text) : p.re.exec(text);
     if (m) {
       const start = Math.max(0, m.index - 40);
       hits.push({ label: p.label, snippet: (start > 0 ? '…' : '') + text.slice(start, m.index + m[0].length + 40).trim() + '…' });

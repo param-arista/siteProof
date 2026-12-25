@@ -4,6 +4,7 @@
  * asset URLs); no network. Fingerprints follow QA-CHECKLIST.md section 0.
  */
 import type { Detection, HttpResponse, Platform } from './types.js';
+import { capHtml, elementBlocks, matchByGroup, removeComments, replaceBlocks, stripTags, tagList, tagsStartingWith, testByGroup } from './html-scan.js';
 
 interface Sources {
   /** Every HTML tag (attributes included) outside script / style / code bodies. */
@@ -34,6 +35,38 @@ const cookie = (r: RegExp): Spec => ({ strong: true, test: (s) => r.test(s.cooki
 const hdr = (test: (s: Sources) => boolean): Spec => ({ strong: true, test });
 const rule = (platform: Platform, weight: number, label: string, spec: Spec): Rule => ({ platform, weight, label, ...spec });
 
+/**
+ * Same as /webflow(\.[a-z0-9]+)*\.js/.test(s), linear: some ".segment" in the
+ * dotted chain after "webflow" starts with "js". The regex re-walked the
+ * chain from every "webflow" inside it.
+ */
+function webflowJs(s: string): boolean {
+  const isSeg = (c: number) => (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
+  for (let i = s.indexOf('webflow'); i !== -1;) {
+    let p = i + 7;
+    while (s.charCodeAt(p) === 46) { // "."
+      if (s.startsWith('js', p + 1)) return true;
+      let q = p + 1;
+      while (isSeg(s.charCodeAt(q))) q++;
+      if (q === p + 1) break;
+      p = q;
+    }
+    i = s.indexOf('webflow', Math.max(p, i + 1));
+  }
+  return false;
+}
+
+/** Leftmost name=["']robots["'] / property=["']og:type["'] style test inside one tag's text: attribute A, then (after at least one character) B. */
+function attrThenAttr(tag: string, prefixLen: number, a: RegExp, b: RegExp): boolean {
+  const am = new RegExp(a.source, 'gi');
+  am.lastIndex = prefixLen + 1;
+  const m = am.exec(tag);
+  if (!m) return false;
+  const bm = new RegExp(b.source, 'gi');
+  bm.lastIndex = m.index + m[0].length + 1;
+  return bm.test(tag);
+}
+
 const RULES: Rule[] = [
   // WordPress
   rule('wordpress', 3, '/wp-content/ assets', tag(/\/wp-content\//)),
@@ -43,7 +76,7 @@ const RULES: Rule[] = [
   rule('wordpress', 1, '/wp-json/ link', tag(/\/wp-json\//)),
   // WooCommerce (on top of WordPress, decided below)
   rule('woocommerce', 4, '/plugins/woocommerce/ assets', tag(/\/wp-content\/plugins\/woocommerce\//)),
-  rule('woocommerce', 3, '"woocommerce" body class', tag(/<body[^>]*class=["'][^"']*\bwoocommerce/i)),
+  rule('woocommerce', 3, '"woocommerce" body class', { strong: true, test: (s) => testByGroup(s.tags, /<body/gi, /<body[^>]*class=["'][^"']*\bwoocommerce/i) }),
   rule('woocommerce', 2, 'wc-ajax / Store API', js(/wc-ajax|\/wp-json\/wc\/store|wc_add_to_cart_params/)),
   rule('woocommerce', 3, 'generator meta "WooCommerce"', gen(/woocommerce/i)),
   rule('woocommerce', 2, 'WooCommerce cookie', cookie(/woocommerce_|wp_woocommerce_session/)),
@@ -54,7 +87,8 @@ const RULES: Rule[] = [
   rule('shopify', 3, 'powered-by: Shopify', hdr((s) => /shopify/i.test(h(s, 'powered-by')))),
   rule('shopify', 3, 'Shopify cookie (_shopify_y …)', cookie(/_shopify_[ysa]\b|secure_customer_sig|storefront_digest/)),
   rule('shopify', 2, 'myshopify.com address', hdr((s) => /\.myshopify\.com$/.test(s.host))),
-  rule('shopify', 1, 'myshopify.com mentioned', js(/[a-z0-9-]+\.myshopify\.com/)),
+  // one character before is the same test as [a-z0-9-]+ (which retried every start of a long run)
+  rule('shopify', 1, 'myshopify.com mentioned', js(/[a-z0-9-]\.myshopify\.com/)),
   // Magento 2
   rule('magento', 4, '/static/version… assets', tag(/\/static\/(version\d+\/)?frontend\/|\/static\/version\d+\//)),
   rule('magento', 3, 'Magento_ modules in RequireJS', js(/Magento_[A-Z][A-Za-z]+/)),
@@ -93,23 +127,36 @@ const RULES: Rule[] = [
   rule('squarespace', 3, 'server: Squarespace', hdr((s) => /squarespace/i.test(h(s, 'server')))),
   // Webflow
   rule('webflow', 5, 'data-wf-site / data-wf-page', tag(/data-wf-(site|page)=/)),
-  rule('webflow', 3, 'webflow.js / website-files.com', tag(/webflow(\.[a-z0-9]+)*\.js|website-files\.com|uploads-ssl\.webflow\.com/)),
+  rule('webflow', 3, 'webflow.js / website-files.com', { strong: true, test: (s) => webflowJs(s.tags) || /website-files\.com|uploads-ssl\.webflow\.com/.test(s.tags) }),
   rule('webflow', 5, 'generator meta "Webflow"', gen(/webflow/i)),
 ];
 
+type SplitHtml = { markup: string; tags: string; scripts: string; ldJson: string };
+// detectPlatform splits the same page up to four times (lockedPage, maintenancePage, frontEndStack): keep the last one
+let lastSplit: { html: string; parts: SplitHtml } | undefined;
+
 /** Splits a page into markup (tags only, no script / code text) and inline script bodies. Pure. */
-export function splitHtml(html: string): { markup: string; tags: string; scripts: string; ldJson: string } {
+export function splitHtml(html: string): SplitHtml {
+  if (lastSplit?.html === html) return { ...lastSplit.parts };
+  const parts = splitHtmlUncached(html);
+  lastSplit = { html, parts };
+  return { ...parts };
+}
+
+function splitHtmlUncached(html: string): SplitHtml {
   const scripts: string[] = [];
   const ld: string[] = [];
-  const markup = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi, (_m, open: string, body: string) => {
-      if (/application\/ld\+json/i.test(open)) ld.push(body);
-      else scripts.push(body);
-      return `${open}</script>`;
-    })
-    .replace(/(<(style|textarea|pre|code|template|xmp)\b[^>]*>)[\s\S]*?<\/\2>/gi, '$1</$2>');
-  const tags = (markup.match(/<[a-z][^>]*>/gi) ?? []).join('\n');
+  // linear scans (html-scan.ts): the lazy-regex versions were quadratic on unclosed "<script" / "<!--" / "<a "
+  const noComments = removeComments(capHtml(html), ' ');
+  const noScripts = replaceBlocks(noComments, elementBlocks(noComments, ['script']), (b) => {
+    const open = noComments.slice(b.start, b.openEnd);
+    const body = noComments.slice(b.openEnd, b.closeStart);
+    if (/application\/ld\+json/i.test(open)) ld.push(body);
+    else scripts.push(body);
+    return `${open}</script>`;
+  });
+  const markup = replaceBlocks(noScripts, elementBlocks(noScripts, ['style', 'textarea', 'pre', 'code', 'template', 'xmp']), (b) => `${noScripts.slice(b.start, b.openEnd)}</${b.name}>`);
+  const tags = tagList(markup).join('\n');
   return { markup, tags, scripts: scripts.join('\n'), ldJson: ld.join('\n') };
 }
 
@@ -117,7 +164,7 @@ const STORE_PLATFORMS: Platform[] = ['shopify', 'woocommerce', 'magento', 'bigco
 
 function metaGenerators(html: string): string[] {
   const out: string[] = [];
-  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const m of matchByGroup(html, /<meta\b/gi, /<meta\b[^>]*>/i, { needsStop: true })) {
     if (!/name=["']?generator["']?/i.test(m[0])) continue;
     const c = /content=["']([^"']*)["']/i.exec(m[0]);
     if (c) out.push(c[1].trim());
@@ -152,7 +199,7 @@ function versionFromGenerator(gens: string[], name: RegExp): string | undefined 
 /** Hosts of third-party <script src> on the page. */
 function scriptHosts(html: string, ownHost: string): string[] {
   const out: string[] = [];
-  for (const src of captureAll(html, /<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+  for (const [, src] of matchByGroup(html, /<script\b/gi, /<script\b[^>]*\bsrc=["']([^"']+)["']/i)) {
     try {
       const u = new URL(src, `https://${ownHost || 'example.invalid'}/`);
       if (u.hostname && u.hostname !== ownHost) out.push(u.hostname);
@@ -167,7 +214,7 @@ const COMMON_HOSTS = /(^|\.)(googletagmanager\.com|google-analytics\.com|google\
 function shopifyApps(html: string, ownHost: string): string[] {
   const out: string[] = [];
   // Shopify's asyncLoad list holds the app script tags
-  const asyncBlock = /var\s+urls\s*=\s*(\[[^\]]*\])/.exec(html);
+  const asyncBlock = matchByGroup(html, /var\s+urls\s*=\s*\[/g, /var\s+urls\s*=\s*(\[[^\]]*\])/, { stop: ']', needsStop: true, first: true })[0];
   if (asyncBlock) {
     for (const u of captureAll(asyncBlock[1].replace(/\\\//g, '/'), /"(https?:[^"]+)"/g)) {
       try { out.push(new URL(u).hostname); } catch { /* ignore */ }
@@ -262,7 +309,8 @@ export function hostingFromHeaders(headers: Record<string, string>): string[] {
 }
 
 function visibleText(html: string): string {
-  return html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  const s = capHtml(html);
+  return stripTags(replaceBlocks(s, elementBlocks(s, ['script', 'style', 'noscript'], { openTag: false, boundary: false }), () => ' '), ' ');
 }
 
 /** Is this a password / site-lock page? Pure; shared by detection and access. */
@@ -274,8 +322,8 @@ export function lockedPage(page: string, finalUrl: string): { platform?: Platfor
     return { platform: 'shopify', reason: 'Shopify store password page' };
   }
   if (/\.wf_auth|w-password-page/.test(html)) return { platform: 'webflow', reason: 'Webflow password page' };
-  const hasPasswordInput = /<input\b[^>]*type=["']?password/i.test(html);
-  const hasUserInput = /<input\b[^>]*(type=["']?email|name=["']?(user(name)?|login|email|log)\b|autocomplete=["']?username)/i.test(html);
+  const hasPasswordInput = testByGroup(html, /<input\b/gi, /<input\b[^>]*type=["']?password/i);
+  const hasUserInput = testByGroup(html, /<input\b/gi, /<input\b[^>]*(type=["']?email|name=["']?(user(name)?|login|email|log)\b|autocomplete=["']?username)/i);
   if (/squarespace/i.test(html) && (/sqs-password|password-page|lock-screen|"isSiteLocked"\s*:\s*true/i.test(html) || (hasPasswordInput && !hasUserInput))) {
     return { platform: 'squarespace', reason: 'Squarespace password page' };
   }
@@ -327,7 +375,9 @@ function environmentOf(home: HttpResponse, host: string, html: string): { env: D
   if (maintenancePage(home.status, html)) return { env: 'maintenance', signal: 'maintenance / coming-soon page' };
   if (stagingHost(host)) return { env: 'staging', signal: `staging-style address (${host})` };
   if (/preview_theme_id=/.test(home.finalUrl) || /Shopify\.designMode\s*=\s*true/.test(html)) return { env: 'staging', signal: 'Shopify theme preview' };
-  if (/<meta[^>]+name=["']robots["'][^>]+noindex/i.test(html) && /staging|preview/i.test(html.slice(0, 5000))) return { env: 'staging', signal: 'noindex + staging wording' };
+  // = /<meta[^>]+name=["']robots["'][^>]+noindex/i, checked per tag (two [^>] runs are quadratic inside one long tag)
+  const noindex = tagsStartingWith(capHtml(html), /<meta/gi).some((t) => attrThenAttr(t.text, 5, /name=["']robots["']/, /noindex/));
+  if (noindex && /staging|preview/i.test(html.slice(0, 5000))) return { env: 'staging', signal: 'noindex + staging wording' };
   if (home.status >= 200 && home.status < 400) return { env: 'live' };
   return { env: 'unknown' };
 }
@@ -335,8 +385,9 @@ function environmentOf(home: HttpResponse, host: string, html: string): { env: D
 function storeSignals(html: string, parts = splitHtml(html)): string[] {
   const out: string[] = [];
   if (/"@type"\s*:\s*"(Product|ProductGroup)"/.test(parts.ldJson)) out.push('Product schema');
-  if (/<meta[^>]+property=["']og:type["'][^>]+content=["']product/i.test(parts.tags)) out.push('og:type product');
-  if (/<a\b[^>]*href=["'][^"']*\/(cart|basket|checkout\/cart)\/?["']/i.test(parts.tags)) out.push('cart link');
+  // = /<meta[^>]+property=["']og:type["'][^>]+content=["']product/i, checked per tag
+  if (tagsStartingWith(parts.tags, /<meta/gi).some((t) => attrThenAttr(t.text, 5, /property=["']og:type["']/, /content=["']product/))) out.push('og:type product');
+  if (testByGroup(parts.tags, /<a\b/gi, /<a\b[^>]*href=["'][^"']*\/(cart|basket|checkout\/cart)\/?["']/i)) out.push('cart link');
   if (/(class|id|name)=["'][^"']*add[-_]?to[-_]?(cart|basket)|action=["'][^"']*\/cart\/add/i.test(parts.tags)) out.push('add-to-cart button');
   if (/w-commerce|data-commerce-type|wix-stores|sqs-add-to-cart|ecwid|snipcart/i.test(parts.tags)) out.push('store widgets');
   return out;
@@ -347,6 +398,33 @@ function storeSignals(html: string, parts = splitHtml(html)): string[] {
  * Shopify.shop, the shop JSON, app script URLs (?shop=…) or the host itself.
  * QA pastes the live domain; this finds the .myshopify.com address for them.
  */
+/**
+ * Same as captureAll(text, /\b([a-z0-9][a-z0-9-]*\.myshopify\.com)\b/gi), linear:
+ * from each ".myshopify.com", walk back over the name. The regex retried every
+ * word boundary of a long "a-a-a-…" run.
+ */
+function myshopifyNames(text: string): string[] {
+  const isWord = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+  const isName = (c: number) => (c >= 48 && c <= 57) || ((c | 32) >= 97 && (c | 32) <= 122) || c === 45;
+  const out: string[] = [];
+  const re = /\.myshopify\.com\b/gi;
+  let floor = 0; // matches don't overlap
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    let a = m.index;
+    while (a > floor && isName(text.charCodeAt(a - 1))) a--;
+    // leftmost start: a word boundary on a letter / digit
+    let st = -1;
+    for (let k = a; k < m.index; k++) {
+      const c = text.charCodeAt(k);
+      if (c !== 45 && !isWord(text.charCodeAt(k - 1))) { st = k; break; }
+    }
+    if (st === -1) continue;
+    out.push(text.slice(st, m.index + m[0].length));
+    floor = m.index + m[0].length;
+  }
+  return out;
+}
+
 export function shopifyStoreAddress(html: string, host = ''): string | undefined {
   if (/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(host)) return host.toLowerCase();
   const text = html.replace(/\\\//g, '/');
@@ -355,7 +433,7 @@ export function shopifyStoreAddress(html: string, host = ''): string | undefined
     /["'](?:myshopify_domain|permanent_domain|shop|shopDomain|shop_domain)["']\s*:\s*["']([a-z0-9][a-z0-9-]*\.myshopify\.com)["']/i.exec(text)?.[1] ??
     /[?&](?:amp;)?shop=([a-z0-9][a-z0-9-]*\.myshopify\.com)/i.exec(text)?.[1];
   if (strong) return strong.toLowerCase();
-  const all = captureAll(text, /\b([a-z0-9][a-z0-9-]*\.myshopify\.com)\b/gi).map((x) => x.toLowerCase());
+  const all = myshopifyNames(text).map((x) => x.toLowerCase());
   return byFrequency(all)[0];
 }
 
@@ -403,7 +481,7 @@ export function detectPlatform(home: HttpResponse): Detection {
     version =
       versionFromGenerator(gens, /wordpress/i) ??
       /wp-emoji-release\.min\.js\?ver=(\d+\.\d+(?:\.\d+)?)/.exec(assets)?.[1] ??
-      /\/wp-includes\/(?:css|js)\/[^"'?]+\?ver=(\d+\.\d+(?:\.\d+)?)/.exec(assets)?.[1];
+      matchByGroup(assets, /\/wp-includes\/(?:css|js)\//g, /\/wp-includes\/(?:css|js)\/[^"'?]+\?ver=(\d+\.\d+(?:\.\d+)?)/, { stop: `"'?`, needsStop: true, first: true })[0]?.[1];
   } else if (platform === 'drupal') {
     version = versionFromGenerator(gens, /drupal/i) ?? /drupal\s*(\d+)/i.exec(headers['x-generator'] ?? '')?.[1];
   } else if (platform === 'joomla') {
@@ -421,7 +499,7 @@ export function detectPlatform(home: HttpResponse): Detection {
     theme = themes.length > 1 ? `${themes[0]} (with ${themes[1]})` : themes[0];
   } else if (platform === 'shopify') {
     theme =
-      /Shopify\.theme\s*=\s*\{[^}]*?"name"\s*:\s*"([^"]+)"/.exec(assets)?.[1] ??
+      matchByGroup(assets, /Shopify\.theme\s*=\s*\{/g, /Shopify\.theme\s*=\s*\{[^}]*?"name"\s*:\s*"([^"]+)"/, { stop: '}', first: true })[0]?.[1] ??
       /"theme_name"\s*:\s*"([^"]+)"/.exec(assets)?.[1] ??
       /data-theme-name=["']([^"']+)["']/.exec(assets)?.[1];
     if (theme) theme = theme.replace(/\\u0026/g, '&').replace(/\\\//g, '/');

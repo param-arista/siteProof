@@ -5,6 +5,7 @@
  */
 import { blocked, fail, manual, na, notRun, pass, plural, warn } from '../core/result.js';
 import type { CheckModule, CheckResult, Evidence, HttpResponse, ScanContext } from '../core/types.js';
+import { matchByGroup, tagsStartingWith } from '../core/html-scan.js';
 import {
   HSTS_MIN_SECONDS, botChallenge, clickjackingVerdict, cookieProblems, corsVerdict, cspDirectives, hstsMaxAge, htmlTitle, isFirstParty,
   looksLikeBaseline, parseSetCookie, versionDisclosures, type Baseline,
@@ -18,6 +19,93 @@ import { isStrongSpam, scanSpam } from './lib/security-spam.js';
 import { looksLikeInterception, readCertificate, supportsTlsVersion, type CertInfo } from './lib/security-tls.js';
 
 const ID = (n: number) => `SEC-${String(n).padStart(2, '0')}`;
+
+// ---------------------------------------------------------------- page scanning
+// Pages are hostile: every pattern below used to be a plain regex that restarted
+// at each unclosed "<script" / "<meta" and scanned to the end of the page
+// (quadratic — a 2 MB page froze the server). Same results, linear scans.
+
+/** = matchAll(/<(script|iframe|…)\b[^>]*?\s(?:src|data)=["'](http:\/\/[^"']+)["']/gi) → [tag, url]. */
+export function insecureEmbeds(html: string): [string, string][] {
+  return matchByGroup(html, /<(script|iframe|img|source|video|audio|embed|object)\b/gi, /<(script|iframe|img|source|video|audio|embed|object)\b[^>]*?\s(?:src|data)=["'](http:\/\/[^"']+)["']/i)
+    .map((m) => [m[1].toLowerCase(), m[2]]);
+}
+
+/** = matchAll(/<link\b[^>]*>/gi), the tag texts. */
+export function linkTags(html: string): string[] {
+  return matchByGroup(html, /<link\b/gi, /<link\b[^>]*>/i, { needsStop: true }).map((m) => m[0]);
+}
+
+/** = matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi) → [tag, src]. */
+export function scriptTagsWithSrc(html: string): [string, string][] {
+  return matchByGroup(html, /<script\b/gi, /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i, { needsStop: true }).map((m) => [m[0], m[1]]);
+}
+
+/** = matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi) → src values. */
+export function scriptSrcs(html: string): string[] {
+  return matchByGroup(html, /<script\b/gi, /<script\b[^>]*\bsrc=["']([^"']+)["']/i).map((m) => m[1]);
+}
+
+/**
+ * = matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi) → bodies.
+ * Inside one tag the lookahead sees less for each later "<script", so the first
+ * opener with no src= after it is the one that matches.
+ */
+export function inlineScriptBodies(html: string): string[] {
+  const out: string[] = [];
+  const starts = /<script\b/gi;
+  const src = /\bsrc=/gi;
+  const close = /<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = starts.exec(html))) {
+    const gt = html.indexOf('>', m.index + 7);
+    if (gt === -1) break;
+    // the char before the tag text is a non-word char (<script\b), so \b reads the same on the slice
+    const tagText = html.slice(m.index + 7, gt);
+    let lastSrc = -1;
+    src.lastIndex = 0;
+    for (let x = src.exec(tagText); x; x = src.exec(tagText)) lastSrc = m.index + 7 + x.index;
+    let k = m.index;
+    if (lastSrc !== -1) {
+      starts.lastIndex = Math.max(m.index + 1, lastSrc - 6);
+      const n = starts.exec(html);
+      if (!n || n.index >= gt) { starts.lastIndex = gt + 1; continue; }
+      k = n.index;
+    }
+    close.lastIndex = gt + 1;
+    const c = close.exec(html);
+    if (!c) break; // no later opener can be closed either
+    out.push(html.slice(gt + 1, c.index));
+    starts.lastIndex = Math.max(c.index + c[0].length, k + 1);
+  }
+  return out;
+}
+
+/**
+ * = /<meta[^>]+ATTR=["']VALUE["'][^>]*content=["']([^"']+)["']/i.exec(html)?.[1]
+ * (ATTR is http-equiv or name), read per tag: two [^>] runs are quadratic inside one long tag.
+ */
+export function metaContent(html: string, attr: string, value: string): string | undefined {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+  const sticky = /content=["']([^"']+)["']/iy;
+  for (const t of tagsStartingWith(html, /<meta/gi)) {
+    const a = new RegExp(`${esc(attr)}=["']${esc(value)}["']`, 'gi');
+    a.lastIndex = 6; // [^>]+ after "<meta": at least one character
+    const am = a.exec(t.text);
+    if (!am) continue;
+    // greedy [^>]*: the last content= in the tag whose value is quoted
+    const contents = /content=/gi;
+    contents.lastIndex = am.index + am[0].length;
+    let found: string | undefined;
+    for (let c = contents.exec(t.text); c; c = contents.exec(t.text)) {
+      sticky.lastIndex = t.index + c.index;
+      const v = sticky.exec(html);
+      if (v) found = v[1];
+    }
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
 const GOOGLEBOT_UA = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const PROBE_ORIGIN = 'https://example.org';
 
@@ -107,11 +195,10 @@ function sec04(ctx: ScanContext): CheckResult {
   };
   for (const p of httpsPages) {
     for (const q of p.requests) if (q.url.startsWith('http://')) add(p.finalUrl, q.url, q.resourceType);
-    const re = /<(script|iframe|img|source|video|audio|embed|object)\b[^>]*?\s(?:src|data)=["'](http:\/\/[^"']+)["']/gi;
-    for (const m of p.html.matchAll(re)) add(p.finalUrl, m[2], m[1].toLowerCase());
-    for (const m of p.html.matchAll(/<link\b[^>]*>/gi)) {
-      if (!/rel=["']?stylesheet/i.test(m[0])) continue;
-      const href = /href=["'](http:\/\/[^"']+)["']/i.exec(m[0])?.[1];
+    for (const [type, url] of insecureEmbeds(p.html)) add(p.finalUrl, url, type);
+    for (const tag of linkTags(p.html)) {
+      if (!/rel=["']?stylesheet/i.test(tag)) continue;
+      const href = /href=["'](http:\/\/[^"']+)["']/i.exec(tag)?.[1];
       if (href) add(p.finalUrl, href, 'stylesheet');
     }
   }
@@ -143,7 +230,7 @@ function sec06(ctx: ScanContext): CheckResult {
   const h = ctx.home.headers;
   const csp = h['content-security-policy'];
   const ro = h['content-security-policy-report-only'];
-  const meta = /<meta[^>]+http-equiv=["']content-security-policy["'][^>]*content=["']([^"']+)["']/i.exec(ctx.home.body)?.[1];
+  const meta = metaContent(ctx.home.body, 'http-equiv', 'content-security-policy');
   if (csp) {
     const d = cspDirectives(csp);
     const ev = headerEv(ctx, 'content-security-policy');
@@ -172,7 +259,7 @@ function simpleHeader(ctx: ScanContext, id: string, name: string, ok: (v: string
 }
 
 function sec09(ctx: ScanContext): CheckResult {
-  const meta = /<meta[^>]+name=["']referrer["'][^>]*content=["']([^"']+)["']/i.exec(ctx.home.body)?.[1];
+  const meta = metaContent(ctx.home.body, 'name', 'referrer');
   const v = ctx.home.headers['referrer-policy'] ?? meta;
   const ev: Evidence[] = [{ url: ctx.home.finalUrl, detail: v ? `Referrer policy: ${v}${meta && !ctx.home.headers['referrer-policy'] ? ' (meta tag)' : ''}` : 'No Referrer-Policy header or meta tag' }];
   if (!v) return fail(ID(9), 'Full page addresses may leak to other sites (no Referrer-Policy).', ev);
@@ -241,12 +328,12 @@ function sec14(ctx: ScanContext): CheckResult {
       if (!byDomain.has(d)) byDomain.set(d, new Set());
       byDomain.get(d)!.add(q.url);
     }
-    for (const m of p.html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)) {
+    for (const [tag, src] of scriptTagsWithSrc(p.html)) {
       let abs: string;
-      try { abs = new URL(m[1], p.finalUrl).href; } catch { continue; }
+      try { abs = new URL(src, p.finalUrl).href; } catch { continue; }
       if (isFirstParty(abs, ctx.host) || seenSri.has(abs)) continue;
       seenSri.add(abs);
-      if (!/\bintegrity=/i.test(m[0])) noSri.push({ url: p.finalUrl, detail: `External script without integrity (SRI) check: ${new URL(abs).host}`, snippet: abs });
+      if (!/\bintegrity=/i.test(tag)) noSri.push({ url: p.finalUrl, detail: `External script without integrity (SRI) check: ${new URL(abs).host}`, snippet: abs });
     }
   }
   if (!byDomain.size && !noSri.length) return pass(ID(14), 'No scripts from other websites are loaded.');
@@ -265,10 +352,10 @@ async function sec15(ctx: ScanContext): Promise<CheckResult> {
   const scriptUrls = new Set<string>();
   for (const p of realPages(ctx)) {
     for (const q of p.requests) if (q.resourceType === 'script' && /^https?:/.test(q.url)) scriptUrls.add(q.url);
-    for (const m of p.html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) { try { scriptUrls.add(new URL(m[1], p.finalUrl).href); } catch { /* skip */ } }
-    for (const m of p.html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) found.push(...librariesFromText(m[1].slice(0, 200_000), `inline script on ${p.finalUrl}`));
+    for (const src of scriptSrcs(p.html)) { try { scriptUrls.add(new URL(src, p.finalUrl).href); } catch { /* skip */ } }
+    for (const body of inlineScriptBodies(p.html)) found.push(...librariesFromText(body.slice(0, 200_000), `inline script on ${p.finalUrl}`));
   }
-  if (!ctx.pages.length) for (const m of ctx.home.body.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) { try { scriptUrls.add(new URL(m[1], ctx.home.finalUrl).href); } catch { /* skip */ } }
+  if (!ctx.pages.length) for (const src of scriptSrcs(ctx.home.body)) { try { scriptUrls.add(new URL(src, ctx.home.finalUrl).href); } catch { /* skip */ } }
   const toRead: string[] = [];
   for (const u of scriptUrls) {
     const d = libraryFromUrl(u);

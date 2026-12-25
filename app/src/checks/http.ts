@@ -4,6 +4,7 @@
  */
 import { config } from '../core/config.js';
 import { blocked, fail, info, manual, na, pass, plural, warn } from '../core/result.js';
+import { guardedFetch } from '../core/http.js';
 import { assertPublicTarget } from '../core/ssrf.js';
 import type { CheckModule, CheckResult, Evidence, ScanContext } from '../core/types.js';
 import {
@@ -99,13 +100,17 @@ async function measureTtfb(ctx: ScanContext): Promise<number[]> {
   const url = ctx.home.finalUrl || ctx.startUrl;
   try { await assertPublicTarget(url); } catch { return []; }
   const headers: Record<string, string> = { 'user-agent': config.userAgent, accept: 'text/html,*/*' };
-  if (ctx.secrets.basicUser !== undefined) headers.authorization = 'Basic ' + Buffer.from(`${ctx.secrets.basicUser}:${ctx.secrets.basicPass ?? ''}`).toString('base64');
-  if (ctx.secrets.cookieHeader) headers.cookie = ctx.secrets.cookieHeader;
+  // The home page may have redirected to another origin: send the access secrets
+  // only when this URL is still the exact scan origin (scheme + host + port).
+  if (new URL(url).origin === new URL(ctx.origin).origin) {
+    if (ctx.secrets.basicUser !== undefined) headers.authorization = 'Basic ' + Buffer.from(`${ctx.secrets.basicUser}:${ctx.secrets.basicPass ?? ''}`).toString('base64');
+    if (ctx.secrets.cookieHeader) headers.cookie = ctx.secrets.cookieHeader;
+  }
   const times: number[] = [];
   for (let i = 0; i < 3; i++) {
     const t0 = performance.now();
     try {
-      const res = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+      const res = await guardedFetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
       times.push(Math.round(performance.now() - t0));
       await res.body?.cancel().catch(() => {});
     } catch { /* skip this sample */ }

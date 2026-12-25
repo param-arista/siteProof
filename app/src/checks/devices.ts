@@ -28,9 +28,12 @@ interface Baseline { scanId: string; createdAt: string; thumbs: Record<string, {
 
 async function findBaseline(ctx: ScanContext): Promise<Baseline | null> {
   const key = baselineKey(ctx.startUrl);
+  // only this person's own earlier scans: someone else's (maybe password-protected) screenshots never become our baseline
+  const owner = (await getScan(ctx.scanId))?.ownerHash;
   const scans = (await listScans(500)).filter((s) => s.id !== ctx.scanId && s.state === 'done' && baselineKey(s.url) === key);
   for (const s of scans) {
     const rec = await getScan(s.id);
+    if (!rec || rec.ownerHash !== owner) continue;
     const r = rec?.results.find((x) => x.id === 'RES-09');
     const thumbs = (r?.data?.thumbs ?? null) as Baseline['thumbs'] | null;
     if (thumbs && Object.keys(thumbs).length) return { scanId: s.id, createdAt: s.createdAt, thumbs };
@@ -71,31 +74,42 @@ export const devicesModule: CheckModule = {
     const skipped: { engine: Engine; reason: string }[] = [];
     let timedOut = 0;
 
+    const signal = ctx.signal;
     const runEngine = async ([engine, list]: [Engine, ComboJob[]]) => {
+      if (signal?.aborted) return;
       let browser: Browser;
+      let release = () => {};
       const own = engine !== 'chromium';
       try {
-        browser = own ? await launchEngine(engine) : ctx.browser.browser;
+        if (own) browser = await launchEngine(engine);
+        else if (ctx.browser.lease) ({ browser, release } = await ctx.browser.lease()); // held so it isn't closed under us
+        else browser = ctx.browser.browser;
       } catch (e) {
         const reason = (e as Error).message.split('\n')[0].slice(0, 200);
         ctx.log(`devices: ${engine} didn't start: ${reason}`);
         skipped.push({ engine, reason });
         return;
       }
+      // the check ran out of time: Firefox / WebKit go at once (their tabs with them)
+      const kill = () => { if (own) browser.close().catch(() => {}); };
+      signal?.addEventListener('abort', kill, { once: true });
       try {
         // a few devices at once per engine (each in its own context); small servers one at a time
         const queue = [...list];
         const lane = async () => {
           for (let job = queue.shift(); job; job = queue.shift()) {
+            if (signal?.aborted) return;
             if (Date.now() > deadline) { timedOut++; continue; }
-            const { run, thumb } = await runCombo(browser, job, { origin: ctx.origin, secrets: ctx.secrets, artifacts: ctx.artifacts });
+            const { run, thumb } = await runCombo(browser, job, { origin: ctx.origin, secrets: ctx.secrets, artifacts: ctx.artifacts, signal });
             runs.push(run);
             if (thumb && job.isHome) thumbs.set(job.combo.key, thumb);
           }
         };
         await Promise.all(Array.from({ length: config.lowMemory ? 1 : Math.max(1, config.deviceParallel) }, lane));
       } finally {
+        signal?.removeEventListener('abort', kill);
         if (own) await browser.close().catch(() => {});
+        release();
       }
     };
     // small servers can't hold three browsers at once

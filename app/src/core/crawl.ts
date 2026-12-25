@@ -12,7 +12,8 @@ export async function capturePage(
   artifacts: Artifacts,
   index: number,
 ): Promise<PageSnapshot> {
-  const { page, context } = await handle.newPage();
+  // page capture = a normal visit: the page's own scripts may POST (GraphQL storefronts, carts). We never click or submit here.
+  const { page, context } = await handle.newPage({ allowWrites: true });
   const consoleErrors: PageSnapshot['consoleErrors'] = [];
   const requests: PageSnapshot['requests'] = [];
   const byRequest = new Map<object, PageSnapshot['requests'][number]>();

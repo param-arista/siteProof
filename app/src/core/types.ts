@@ -225,11 +225,18 @@ export interface Artifacts {
 }
 
 export interface BrowserHandle {
+  /** The shared Chrome as last seen (it is relaunched after a crash — prefer lease() for long use). */
   browser: Browser;
-  /** A new context with the scan's auth (basic auth, unlock cookies) applied. */
-  newContext(opts?: { viewport?: { width: number; height: number }; isMobile?: boolean; userAgent?: string }): Promise<BrowserContext>;
+  /**
+   * A new context with the scan's auth (basic auth, unlock cookies) applied, the SSRF
+   * and websocket guards, service workers blocked and — unless `allowWrites` — every
+   * non-GET request aborted. Closed automatically when the running check stops.
+   */
+  newContext(opts?: { viewport?: { width: number; height: number }; isMobile?: boolean; userAgent?: string; allowWrites?: boolean }): Promise<BrowserContext>;
   /** Shortcut: new context + page; close the context when done. */
   newPage(opts?: Parameters<BrowserHandle['newContext']>[0]): Promise<{ page: Page; context: BrowserContext }>;
+  /** Holds the shared Chrome until release() (it isn't closed while held). */
+  lease?(): Promise<{ browser: Browser; release: () => void }>;
 }
 
 export interface ScanContext {
@@ -255,6 +262,8 @@ export interface ScanContext {
   /** Server-level API keys (only those set). */
   keys: { pagespeed?: string; safeBrowsing?: string; wpscan?: string };
   log(message: string): void;
+  /** Fires when this check runs out of time (or has finished): stop starting new pages, close browsers. */
+  signal?: AbortSignal;
 }
 
 export interface CheckModule {
@@ -302,4 +311,10 @@ export interface ScanRecord {
   notes: string[];
   /** Seconds spent per scan step / check group, to see what makes a scan slow. */
   timings?: Record<string, number>;
+  /** sha256 (hex) of the owner cookie of the browser that started the scan. Never sent to clients. */
+  ownerHash?: string;
+  /** sha256 (hex) of the current read-only share token, if a share link was made. Never sent to clients. */
+  shareHash?: string;
+  /** Options the scan was started with (re-used when QA answers a password prompt). */
+  options?: ScanOptions;
 }

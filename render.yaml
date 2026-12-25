@@ -16,6 +16,11 @@ services:
         value: "1"
       - key: SITEPROOF_SCANS_PER_HOUR   # per visitor; the app is open without a login
         value: "20"
+      - key: SITEPROOF_SCANS_PER_HOUR_TOTAL   # whole server
+        value: "200"
+      - key: SITEPROOF_PROXY_HOPS   # Render puts one proxy in front; raise if req.ip shows a proxy address
+        value: "1"
+      # Also: SITEPROOF_MAX_QUEUE (10), SITEPROOF_ACCESS_PER_HOUR (20), SITEPROOF_PDFS_PER_HOUR (30), SITEPROOF_RETENTION_DAYS (14)
       - key: NODE_OPTIONS            # keep Node's heap small; Chrome needs the rest
         value: --max-old-space-size=200
       - key: HOST

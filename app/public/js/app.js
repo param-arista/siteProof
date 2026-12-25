@@ -470,6 +470,43 @@ async function rescan(rec, btn) {
   }
 }
 
+/** "Copy share link" for the owner; a read-only note for someone viewing a shared link. */
+function addShareControls(root, rec) {
+  const bar = root.querySelector('.rp-actions');
+  if (!bar) return;
+  const status = document.createElement('p');
+  status.className = 'muted small';
+  status.setAttribute('role', 'status');
+  if (rec.viewer === 'shared') {
+    status.textContent = 'You are viewing a shared report (read-only).';
+    bar.after(status);
+    return;
+  }
+  if (rec.viewer !== 'owner') return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'rp-btn';
+  btn.textContent = 'Copy share link';
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { path } = await api(`/api/scans/${encodeURIComponent(rec.id)}/share`, { method: 'POST' });
+      const link = location.origin + path;
+      try {
+        await navigator.clipboard.writeText(link);
+        status.textContent = 'Share link copied. Anyone with the link can view this report. Making a new link turns the old one off.';
+      } catch {
+        status.textContent = `Copy this link: ${link}`;
+      }
+    } catch (e) {
+      status.textContent = e.message;
+    }
+    btn.disabled = false;
+  });
+  bar.append(btn);
+  bar.after(status);
+}
+
 async function renderScan(id, view) {
   const token = ++routeToken;
   let shown = ''; // which screen is on: 'progress' | 'access:<msg>' | 'error' | 'done'
@@ -507,6 +544,7 @@ async function renderScan(id, view) {
           route();
         },
       });
+      addShareControls(host, rec);
       const keep = renderScan.keep; renderScan.keep = null;
       if (keep) {
         window.scrollTo(0, keep.y);

@@ -39,10 +39,13 @@ async function lighthouseFor(ctx: ScanContext, url: string, formFactor: FormFact
       basic: ctx.secrets.basicUser !== undefined ? { username: ctx.secrets.basicUser, password: ctx.secrets.basicPass ?? '' } : undefined,
       cookieHeader: ctx.secrets.cookieHeader,
       timeoutMs,
+      signal: ctx.signal,
     });
     const summary = summarizeLhr(lhr, formFactor);
     let report: string | undefined;
-    try { report = await ctx.artifacts.save(`lighthouse-${label}-${formFactor}.json`, JSON.stringify(lhr)); } catch { /* optional */ }
+    // Saved artifacts are public with the report: keep only the summary we use, never the raw
+    // LHR (it lists every network request — with query strings — plus screenshots and traces).
+    try { report = await ctx.artifacts.save(`lighthouse-${label}-${formFactor}-summary.json`, JSON.stringify(summary, null, 1)); } catch { /* optional */ }
     if (summary.runtimeError) return { summary, error: summary.runtimeError, report };
     return { summary, report };
   } catch (e) {
@@ -88,7 +91,7 @@ function labChecks(s: LhSummary, desktop: LhSummary | undefined, field: FieldDat
     const words = g === 'pass' ? 'good' : g === 'warn' ? 'needs work' : 'poor';
     const evidence = [where];
     if (desktop?.score != null) evidence.push(ev(`Desktop score: ${desktop.score} / 100`, { url: desktop.url }));
-    if (report) evidence.push(ev(`Full Lighthouse report: ${report}`));
+    if (report) evidence.push(ev(`Lighthouse summary: ${report}`));
     out.push(result('PERF-01', g, `The speed score on a phone is ${s.score} out of 100 (${words}).`, evidence,
       { mobileScore: s.score, desktopScore: desktop?.score ?? null, lighthouseReport: report, runs: 1 }));
   }

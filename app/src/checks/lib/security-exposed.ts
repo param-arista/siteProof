@@ -59,7 +59,7 @@ export const DEBUG_PATTERNS: { name: string; re: RegExp }[] = [
   { name: 'PHP error', re: /<b>(Fatal error|Parse error|Warning|Notice|Deprecated)<\/b>:\s/ },
   { name: 'PHP error', re: /\b(PHP )?(Fatal error|Parse error): .{0,200} in \/[^\s<]+\.php on line \d+/ },
   { name: 'PHP warning', re: /\bWarning: [a-z_]+\(\).{0,200} in \/[^\s<]+\.php on line \d+/ },
-  { name: 'Stack trace', re: /Stack trace:\s*(<br\s*\/?>)?\s*#0 / },
+  { name: 'Stack trace', re: /Stack trace:\s*(?:<br\s*\/?>\s*)?#0 / },
   { name: 'Python traceback', re: /Traceback \(most recent call last\):/ },
   { name: 'phpinfo() page', re: /<title>\s*phpinfo\(\)\s*<\/title>/i },
   { name: 'Laravel / Whoops debug page', re: /Whoops! There was an error|Illuminate\\[A-Z][a-zA-Z]+\\/ },

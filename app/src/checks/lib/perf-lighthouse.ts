@@ -4,6 +4,8 @@
  */
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { canSandbox, minimalEnv } from '../../core/browser.js';
+import { config } from '../../core/config.js';
 
 // compiled build (dist/*.js) runs the .js runner with plain node; dev runs the .ts one through tsx
 const COMPILED = import.meta.url.endsWith('.js');
@@ -19,25 +21,39 @@ export interface LhRunOptions {
   basic?: { username: string; password: string };
   cookieHeader?: string;
   timeoutMs?: number;
+  /** Kills the run when the Performance check is stopped. */
+  signal?: AbortSignal;
 }
 
 /** Runs one Lighthouse pass and returns the raw LHR. Throws with a short reason. */
 export function runLighthouse(opts: LhRunOptions): Promise<Lhr> {
-  const { timeoutMs = 120_000, ...job } = opts;
+  const { timeoutMs = 120_000, signal, ...rest } = opts;
+  const job = { ...rest, sandbox: canSandbox() };
   return new Promise((resolve, reject) => {
+    // a minimal environment: the child (and its Chrome) never see SITEPROOF_SECRET or API keys
+    const env = minimalEnv({
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' '),
+      SITEPROOF_ALLOW_PRIVATE: config.allowPrivate ? '1' : undefined, // same SSRF rule as the main browser
+      NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
+    });
     const child = spawn(process.execPath, COMPILED ? [RUNNER] : ['--import', 'tsx', RUNNER], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' ') },
+      env,
     });
     const out: Buffer[] = [];
     let err = '';
     let done = false;
     const finish = (fn: () => void) => { if (!done) { done = true; clearTimeout(timer); fn(); } };
-    const timer = setTimeout(() => {
+    const kill = (why: string) => {
       child.kill('SIGTERM');
       setTimeout(() => child.kill('SIGKILL'), 5000).unref();
-      finish(() => reject(new Error(`Lighthouse took longer than ${Math.round(timeoutMs / 1000)} s`)));
-    }, timeoutMs);
+      finish(() => reject(new Error(why)));
+    };
+    const timer = setTimeout(() => kill(`Lighthouse took longer than ${Math.round(timeoutMs / 1000)} s`), timeoutMs);
+    const onAbort = () => kill('Lighthouse was stopped (the speed check ran out of time)');
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('close', () => signal?.removeEventListener('abort', onAbort));
     child.stdout.on('data', (c: Buffer) => out.push(c));
     child.stderr.on('data', (c: Buffer) => { if (err.length < 2000) err += c.toString(); });
     child.on('error', (e) => finish(() => reject(e)));

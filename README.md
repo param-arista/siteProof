@@ -44,7 +44,10 @@ npm test                 # unit tests
 - Needs Node 24 and Google Chrome. For Firefox / Safari (WebKit) checks: `npx playwright install firefox webkit`.
 - Set `SITEPROOF_SECRET` (32+ random characters) so saved site passwords survive restarts. Optional server keys: `PAGESPEED_API_KEY`, `SAFE_BROWSING_API_KEY`, `WPSCAN_API_TOKEN`.
 - Passwords for locked sites (staging login, Shopify store password…) are kept only in an encrypted HttpOnly cookie in the tester's browser, never on the server.
-- Scans are passive: no form is ever submitted, no attack payloads, no logins tried.
+- Scans are passive: no form is ever submitted, no attack payloads, no logins tried. Browser passes block every non-GET request except plain page loads, where the page's own scripts run as for a visitor.
+- **Privacy:** each browser only sees its own scans (HttpOnly owner cookie, only a hash is stored). "Copy share link" gives read-only access to one report. `user:pass@` in an address becomes the staging login and is never stored. Scans are deleted after `SITEPROOF_RETENTION_DAYS` (14).
+- **Limits:** `SITEPROOF_SCANS_PER_HOUR` per visitor, `SITEPROOF_SCANS_PER_HOUR_TOTAL` for the server, `SITEPROOF_MAX_QUEUE` waiting scans, `SITEPROOF_ACCESS_PER_HOUR` password tries, `SITEPROOF_PDFS_PER_HOUR`. Behind a proxy set `SITEPROOF_PROXY_HOPS` (Render: 1).
+- **Safety of the scanner itself:** every request (server-side and in all browsers, Lighthouse included) is refused if it resolves to a private / internal address (IPv4 and every IPv6 form), with the IP pinned at connect time; browsers run with a minimal environment (no server secrets) and service workers off.
 - The app can't run on Vercel (it drives real browsers); use `app/Dockerfile` on any container host.
 - **Render:** Dashboard → New → Blueprint → this repo (uses `render.yaml`). On the free / 512 MB plan `SITEPROOF_LOW_MEMORY=1` runs one scan at a time, pages one by one, no Lighthouse, Chrome only (no Firefox / Safari engine). A 2 GB plan can drop that variable to get everything. The free plan sleeps after 15 minutes idle (first visit then takes about a minute) and forgets past scans on restart.
 - A site's bot protection (Vercel / Cloudflare challenge) blocks the scan — allow-list SiteProof or pause the challenge while testing.

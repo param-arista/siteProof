@@ -82,10 +82,10 @@ export const accessibilityModule: CheckModule = {
     const sideChecks = async (): Promise<(ReflowAudit | null)[]> => {
       const out: (ReflowAudit | null)[] = [];
       for (let i = 0; i < Math.min(REFLOW_PAGES, pages.length); i++) {
-        if (timeLeft() < 25_000) break;
+        if (timeLeft() < 25_000 || ctx.signal?.aborted) break;
         out.push(await reflowAudit(ctx, pages[i].finalUrl, i).catch((e) => { ctx.log(`A11Y reflow: ${(e as Error).message}`); return null; }));
       }
-      if (timeLeft() > 20_000) home.zoom = await zoomAudit(ctx, pages[0].finalUrl).catch(() => undefined);
+      if (timeLeft() > 20_000 && !ctx.signal?.aborted) home.zoom = await zoomAudit(ctx, pages[0].finalUrl).catch(() => undefined);
       return out;
     };
     const reflowTask: Promise<(ReflowAudit | null)[]> = config.lowMemory ? Promise.resolve([]) : sideChecks();
@@ -94,6 +94,7 @@ export const accessibilityModule: CheckModule = {
     let next = 0, skipped = 0;
     const lane = async () => {
       for (let i = next++; i < pages.length; i = next++) {
+        if (ctx.signal?.aborted) return; // the check ran out of time: open no more tabs
         if (i > 0 && timeLeft() < 90_000) { skipped++; continue; }
         slots[i] = await auditPage(ctx, pages[i], i, shots, home, timeLeft);
       }
@@ -103,7 +104,8 @@ export const accessibilityModule: CheckModule = {
     // keep the audited pages in order; stop at the first gap so pages[] and audits[] still line up
     for (const a of slots) { if (!a) break; audits.push(a); }
 
-    const reflow = (await (config.lowMemory ? sideChecks() : reflowTask)).filter((r): r is ReflowAudit => !!r).slice(0, audits.length);
+    // one slot per page, same order as pages[] / audits[] (null = that page didn't load at 320 px)
+    const reflow = (await (config.lowMemory ? sideChecks() : reflowTask)).slice(0, audits.length);
 
     const statics = pages.map((p) => staticFacts(p.html, p.finalUrl));
     ctx.log(`A11Y: ${audits.length} pages audited in ${Math.round((Date.now() - started) / 1000)}s`);
@@ -344,9 +346,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 // ───────────────────────── results ─────────────────────────
 
 function buildResults(
-  ctx: ScanContext, pages: PageSnapshot[], audits: PageAudit[], statics: StaticFacts[], reflow: ReflowAudit[],
+  ctx: ScanContext, pages: PageSnapshot[], audits: PageAudit[], statics: StaticFacts[], reflowSlots: (ReflowAudit | null)[],
   home: HomeExtras, shots: Map<string, string>,
 ): CheckResult[] {
+  const reflow = reflowSlots.filter((r): r is ReflowAudit => !!r);
+  const reflowFailed = reflowSlots.flatMap((r, i) => (r ? [] : [audits[i]?.url ?? pages[i]?.finalUrl]).filter((u): u is string => !!u));
   const axePages = audits.filter((a) => a.axe).map((a) => a.axe!) as AxePageResult[];
   const groups = groupViolations(axePages);
   const out: CheckResult[] = [];
@@ -573,6 +577,7 @@ function buildResults(
       { url: r.url, detail: reflowVerdict(r) === 'fail' ? `Page is ${r.scrollWidth}px wide on a 320px screen — scrolls sideways.` : reflowVerdict(r) === 'warn' ? `${plural(r.cut.length, 'item')} cut off at the edge of a 320px screen.` : 'Fits a 320px screen.', screenshot: r.screenshot },
       ...r.cut.slice(0, 3).map((c) => ({ url: r.url, selector: c.selector, detail: `Cut off: "${c.text}" (reaches ${c.right}px)` })),
     ]);
+    for (const url of reflowFailed) evd.push({ url, detail: "Couldn't load this page at 320 px wide, so it wasn't checked." });
     const data = { pages: reflow.map((r) => ({ url: r.url, scrollWidth: r.scrollWidth, width: r.innerWidth, cut: r.cut.length })) };
     if (failing.length) out.push(fail('A11Y-16', `${plural(failing.length, 'page')} ${failing.length === 1 ? 'scrolls' : 'scroll'} sideways on a very narrow screen (320 px).`, evd, data));
     else if (cutOnly.length) out.push(warn('A11Y-16', `Some content is cut off on a very narrow screen (320 px) on ${plural(cutOnly.length, 'page')}.`, evd, data));
